@@ -1,4 +1,4 @@
-import { createAnnotation, updateAnnotation } from "../core/annotation";
+import { createAnnotation, updateAnnotation, upgradeAnnotation } from "../core/annotation";
 import { isSamePage } from "../core/page";
 import { canModify } from "../core/permission";
 import type {
@@ -8,6 +8,7 @@ import type {
   Config,
   DraftFile,
   PageRef,
+  Target,
 } from "../core/types";
 
 const KEY = "drafts";
@@ -16,10 +17,9 @@ const KEY = "drafts";
 export const LOCAL_USER = "local-user";
 
 async function read(): Promise<DraftFile> {
-  const stored = await chrome.storage.local.get(KEY);
-  return (
-    (stored[KEY] as DraftFile | undefined) ?? { schemaVersion: 1, author: LOCAL_USER, annotations: [] }
-  );
+  const file = (await chrome.storage.local.get(KEY))[KEY] as DraftFile | undefined;
+  if (!file) return { schemaVersion: 1, author: LOCAL_USER, annotations: [] };
+  return { ...file, annotations: file.annotations.map(upgradeAnnotation) };
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -68,10 +68,15 @@ export function createDraft(
   });
 }
 
-export function updateDraft(id: string, input: AnnotationInput): Promise<Annotation> {
+export function updateDraft(
+  id: string,
+  input: AnnotationInput,
+  targets: Target[],
+): Promise<Annotation> {
   return change((file) => {
     const index = indexOfMine(file, id);
-    const updated = updateAnnotation(file.annotations[index]!, input, new Date().toISOString());
+    const now = new Date().toISOString();
+    const updated = updateAnnotation(file.annotations[index]!, input, targets, now);
     file.annotations[index] = updated;
     return updated;
   });

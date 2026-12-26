@@ -66,7 +66,8 @@ export interface AnnotationContext {
   page: PageRef;
   viewport: Size;
   browser: string;
-  target: Target;
+  /** 選んだ順。まとめて指摘するときは2つ以上になる */
+  targets: Target[];
 }
 
 export interface Annotation extends AnnotationInput, AnnotationContext {

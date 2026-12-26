@@ -5,6 +5,7 @@ import type {
   DraftFile,
   PageKeys,
   PageRef,
+  Target,
 } from "./core/types";
 
 export interface Session {
@@ -19,7 +20,10 @@ export interface Requests {
   /** そのページの下書きだけに絞ったもの */
   listDrafts: { args: { page: PageRef }; result: DraftFile };
   createDraft: { args: { input: AnnotationInput; context: AnnotationContext }; result: Annotation };
-  updateDraft: { args: { id: string; input: AnnotationInput }; result: Annotation };
+  updateDraft: {
+    args: { id: string; input: AnnotationInput; targets: Target[] };
+    result: Annotation;
+  };
   deleteDraft: { args: { id: string }; result: null };
 }
 

@@ -24,6 +24,13 @@ export function findInputProblem(input: Partial<AnnotationInput>): string | null
   return null;
 }
 
+/** 1つの指摘に要素を1つしか付けられなかったころの下書きを、今の形に直す */
+export function upgradeAnnotation(stored: Annotation | (Annotation & { target: Target })): Annotation {
+  if (!("target" in stored)) return stored;
+  const { target, ...rest } = stored;
+  return { ...rest, targets: rest.targets ?? [target] };
+}
+
 /** 「操作手順」と「期待する動き」は、不具合のときだけ残す（F-03） */
 export function cleanInput(input: AnnotationInput): AnnotationInput {
   const problem = findInputProblem(input);
@@ -53,21 +60,27 @@ export function createAnnotation(
     branch: meta.branch,
     viewport: pickSize(context.viewport),
     browser: context.browser,
-    target: pickTarget(context.target),
+    targets: pickTargets(context.targets),
   };
 }
 
 export function updateAnnotation(
   current: Annotation,
   input: AnnotationInput,
+  targets: Target[],
   now: string,
 ): Annotation {
   const { steps: _steps, expected: _expected, ...rest } = current;
-  return { ...rest, ...cleanInput(input), updatedAt: now };
+  return { ...rest, ...cleanInput(input), targets: pickTargets(targets), updatedAt: now };
 }
 
 function pickSize(size: Size): Size {
   return { width: Math.round(size.width), height: Math.round(size.height) };
+}
+
+function pickTargets(targets: Target[]): Target[] {
+  if (targets.length === 0) throw new Error("指摘する要素を選んでください。");
+  return targets.map(pickTarget);
 }
 
 function pickTarget(target: Target): Target {

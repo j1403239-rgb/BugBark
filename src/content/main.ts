@@ -1,6 +1,7 @@
 import { describeTarget } from "../core/fingerprint";
 import { isSamePage, toPageRef } from "../core/page";
-import { referenceBox, toRatio } from "../core/position";
+import { type Point, referenceBox, toRatio } from "../core/position";
+import type { AnnotationInput, PageRef, Target } from "../core/types";
 import { START_PICKING } from "../messages";
 import { hash, isConnected, send } from "./api";
 import { browserName } from "./browser";
@@ -44,16 +45,18 @@ async function setup(): Promise<() => void> {
   const layer = new Layer();
   const picker = new Picker(layer);
   const form = new Form(layer);
+  let addTarget: (() => void) | null = null;
   const bubbles = new Bubbles(layer, session.me, {
-    onEdit: (annotation, { x, y }) =>
-      form.open({
-        x,
-        y,
+    onEdit: (annotation, elements, at) =>
+      openForm({
+        at,
+        page: annotation.page,
         initial: annotation,
-        onSave: async (input) => {
-          await send("updateDraft", { id: annotation.id, input });
-          await load();
-        },
+        selected: annotation.targets.map((target, i) => ({
+          target: Promise.resolve(target),
+          element: elements[i] ?? null,
+        })),
+        save: (input, targets) => send("updateDraft", { id: annotation.id, input, targets }),
       }),
     onDelete: async (annotation) => {
       await send("deleteDraft", { id: annotation.id });
@@ -68,30 +71,76 @@ async function setup(): Promise<() => void> {
   }
 
   function pick(): void {
-    form.close();
+    // 入力中にもう一度「指摘を貼る」を押したら、書きかけを捨てずに要素を足す
+    if (form.isOpen) {
+      if (!picker.isActive) addTarget?.();
+      return;
+    }
     bubbles.closeDetail();
-    picker.start((element, x, y) => {
-      // 入力中にページが変わってもよいように、選んだ瞬間の状態を記録する
-      const rect = element.getBoundingClientRect();
-      const offset = toRatio(referenceBox(element), { x, y });
-      const target = describeTarget(element, offset, { width: rect.width, height: rect.height }, hash);
-      target.catch(() => {});
-      const context = {
-        page: currentPage(),
-        viewport: { width: innerWidth, height: innerHeight },
-        browser: browserName(navigator.userAgent),
-      };
-      layer.outline(element);
-      form.open({
-        x,
-        y,
-        onClose: () => layer.outline(null),
-        onSave: async (input) => {
-          await send("createDraft", { input, context: { ...context, target: await target } });
-          await load();
-        },
-      });
+    picker.start({
+      guide: "指摘したい場所をクリックしてください（Escでやめる）",
+      onPick: (element, x, y) => {
+        // 入力中にページが変わってもよいように、選んだ瞬間の状態を記録する
+        const context = {
+          page: currentPage(),
+          viewport: { width: innerWidth, height: innerHeight },
+          browser: browserName(navigator.userAgent),
+        };
+        openForm({
+          at: { x, y },
+          page: context.page,
+          selected: [select(element, x, y)],
+          save: (input, targets) => send("createDraft", { input, context: { ...context, targets } }),
+        });
+      },
     });
+  }
+
+  function openForm({ at, page: formPage, initial, selected, save }: FormSession): void {
+    form.close();
+    const refresh = () => {
+      layer.outline(selected.map(({ element }) => element));
+      form.showTargets(
+        selected.map(({ element }) => ({ found: element !== null })),
+        (index) => {
+          selected.splice(index, 1);
+          refresh();
+        },
+      );
+    };
+    const canAdd = () => {
+      if (isSamePage(currentPage(), formPage)) return true;
+      form.showProblem("別のページに移ったため、要素を追加できません。元のページに戻ってください。");
+      return false;
+    };
+    addTarget = () => {
+      if (!canAdd()) return;
+      form.hide();
+      picker.start({
+        guide: "一緒に指摘したい場所をクリックしてください（Escで入力に戻る）",
+        onPick: (element, x, y) => {
+          form.reveal({ x, y });
+          if (!canAdd()) return;
+          selected.push(select(element, x, y));
+          refresh();
+        },
+        onCancel: () => form.reveal(),
+      });
+    };
+    form.open({
+      ...at,
+      initial,
+      onAddTarget: addTarget,
+      onClose: () => {
+        addTarget = null;
+        layer.outline([]);
+      },
+      onSave: async (input) => {
+        await save(input, await Promise.all(selected.map(({ target }) => target)));
+        await load();
+      },
+    });
+    refresh();
   }
 
   watchPage({
@@ -112,6 +161,28 @@ async function setup(): Promise<() => void> {
 
   await load();
   return pick;
+}
+
+/** 選んだ要素と、その手がかり（計算が終わるのを待たずに入力を始められるようにする） */
+interface Selection {
+  target: Promise<Target>;
+  element: Element | null;
+}
+
+interface FormSession {
+  at: Point;
+  page: PageRef;
+  initial?: AnnotationInput;
+  selected: Selection[];
+  save: (input: AnnotationInput, targets: Target[]) => Promise<unknown>;
+}
+
+function select(element: Element, x: number, y: number): Selection {
+  const { width, height } = element.getBoundingClientRect();
+  const offset = toRatio(referenceBox(element), { x, y });
+  const target = describeTarget(element, offset, { width, height }, hash);
+  target.catch(() => {});
+  return { target, element };
 }
 
 /** スクロール、中身の変化、読み込みを伴わないページの切り替えを見張る */

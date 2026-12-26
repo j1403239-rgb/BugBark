@@ -11,7 +11,7 @@ export const STYLES = `
 [hidden] { display: none !important; }
 
 .curtain, .bubble, .card { pointer-events: auto; }
-.curtain, .guide, .highlight, .card, .bubble {
+.curtain, .guide, .highlight, .card, .bubble, .lines {
   position: fixed;
   font: 13px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
   color: #1f2328;
@@ -23,6 +23,15 @@ export const STYLES = `
   background: #1f2328; color: #fff; white-space: nowrap;
 }
 .highlight { border: 2px solid #b45309; border-radius: 3px; background: rgb(245 158 11 / .15); }
+
+.highlight[data-number]::before {
+  content: attr(data-number);
+  position: absolute; left: -2px; bottom: 100%; min-width: 18px; padding: 0 4px;
+  border-radius: 3px 3px 0 0; background: #b45309; color: #fff;
+  font-size: 11px; line-height: 18px; text-align: center;
+}
+
+.highlight.at-top[data-number]::before { bottom: auto; top: -2px; border-radius: 3px 0 3px 0; }
 
 button, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -36,6 +45,14 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
   border: 2px solid #fff; border-radius: 50%; background: #b45309;
   box-shadow: 0 0 0 1px rgb(0 0 0 / .3);
 }
+.numbered .dot {
+  left: -10px; top: -10px; width: 20px; height: 20px;
+  color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; text-align: center;
+}
+.numbered .balloon { bottom: 16px; }
+.numbered.below .balloon { bottom: auto; top: 16px; }
+.lines { inset: 0; width: 100%; height: 100%; }
+.lines line { stroke: #b45309; stroke-width: 2; stroke-dasharray: 6 4; }
 .balloon {
   position: absolute; left: -6px; bottom: 12px;
   display: grid; width: max-content; max-width: 200px; padding: 5px 10px;
@@ -55,6 +72,14 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
 }
 .form { display: grid; gap: 10px; }
 .form label { display: grid; gap: 3px; }
+.target-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.targets { display: flex; gap: 6px; flex-wrap: wrap; }
+.target {
+  display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px;
+  border-radius: 999px; background: #b45309; color: #fff; font-size: 12px;
+}
+.target button { padding: 0 2px; border: 0; background: none; line-height: 1; }
+.add { margin-left: auto; padding: 3px 9px; border: 1px dashed #b45309; border-radius: 6px; background: #fff; color: #92400e; font-size: 12px; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0 0 3px; }
 .kinds { display: flex; gap: 6px; }
