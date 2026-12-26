@@ -70,9 +70,9 @@ export class MissingList {
         this.handlers.onRepaste(item);
       });
       edit.addEventListener("click", () => {
-        const { left, top } = this.toggle.getBoundingClientRect();
+        const at = this.toggle.getBoundingClientRect();
         this.open(false);
-        this.handlers.onEdit(item, { x: left, y: top });
+        this.handlers.onEdit(item, at);
       });
       actions.append(confirmButton("消す", () => this.handlers.onDelete(annotation), problem), edit, repaste);
     }

@@ -1,15 +1,10 @@
-import type { Ratio, Size } from "./types";
+import type { Area, Point, Ratio, Size } from "./types";
 
 export interface Box {
   left: number;
   top: number;
   width: number;
   height: number;
-}
-
-export interface Point {
-  x: number;
-  y: number;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -24,6 +19,35 @@ export function toRatio(box: Box, point: Point): Ratio {
 
 export function toPoint(box: Box, ratio: Ratio): Point {
   return { x: box.left + box.width * ratio.x, y: box.top + box.height * ratio.y };
+}
+
+export function toArea(box: Box, drawn: Box): Area {
+  return {
+    x: round((drawn.left - box.left) / box.width),
+    y: round((drawn.top - box.top) / box.height),
+    width: round(drawn.width / box.width),
+    height: round(drawn.height / box.height),
+  };
+}
+
+export function toBox(box: Box, area: Area): Box {
+  const { x: left, y: top } = toPoint(box, area);
+  return { left, top, width: box.width * area.width, height: box.height * area.height };
+}
+
+export function centerOf({ left, top, width, height }: Box): Point {
+  return { x: left + width / 2, y: top + height / 2 };
+}
+
+export const pointBox = ({ x, y }: Point): Box => ({ left: x, top: y, width: 0, height: 0 });
+
+/** 2つの範囲が、どのくらい同じか（0〜1） */
+export function similarity(a: Box, b: Box): number {
+  const width = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
+  const height = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
+  if (width <= 0 || height <= 0) return 0;
+  const shared = width * height;
+  return shared / (a.width * a.height + b.width * b.height - shared);
 }
 
 export function clampToBox(box: Box, point: Point): Point {

@@ -6,6 +6,7 @@ import type {
   Environment,
   Kind,
   PageKeys,
+  Point,
   Size,
   Target,
 } from "./types";
@@ -32,7 +33,16 @@ export function upgradeAnnotation(stored: Annotation & { target?: Target }): Ann
   const os = rest.os ?? null;
   const measured = { viewportWidth: rest.viewport.width, os };
   const targets = rest.targets ?? (target ? [target] : []);
-  return { ...rest, os, targets: targets.map((item) => ({ ...item, measured: item.measured ?? measured })) };
+  return {
+    ...rest,
+    os,
+    balloon: rest.balloon ?? null,
+    targets: targets.map((item) => ({
+      ...item,
+      area: item.area ?? null,
+      measured: item.measured ?? measured,
+    })),
+  };
 }
 
 /** 「操作手順」と「期待する動き」は、不具合のときだけ残す（F-03） */
@@ -63,6 +73,7 @@ export function createAnnotation(
     page: toPageRef(toCleanLink(context.page), meta.pageKeys),
     branch: meta.branch,
     ...pickEnvironment(context),
+    balloon: null,
     targets: pickTargets(context.targets),
   };
 }
@@ -85,6 +96,16 @@ export function updateAnnotation(
   };
 }
 
+/** 指している場所は変えずに、吹き出しだけを動かす */
+export function moveBalloon(current: Annotation, balloon: Point, now: string): Annotation {
+  return { ...current, balloon: pickPoint(balloon), updatedAt: now };
+}
+
+export function pickPoint({ x, y }: Point): Point {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("吹き出しの位置が正しくありません。");
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
 function pickEnvironment({ viewport, browser, os }: Environment): Environment {
   return { viewport: pickSize(viewport), browser, os };
 }
@@ -105,6 +126,12 @@ function pickTarget(target: Target): Target {
     textHash: target.textHash,
     size: pickSize(target.size),
     offset: { x: target.offset.x, y: target.offset.y },
+    area: target.area && {
+      x: target.area.x,
+      y: target.area.y,
+      width: target.area.width,
+      height: target.area.height,
+    },
     image: target.image && {
       srcHash: target.image.srcHash,
       naturalSize: pickSize(target.image.naturalSize),

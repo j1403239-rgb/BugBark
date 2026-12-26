@@ -2,7 +2,15 @@ import { backupFileName, buildBackup, serializeBackup } from "../core/backup";
 import { parseConfig } from "../core/config";
 import type { Config } from "../core/types";
 import type { Reply, RequestMessage } from "../messages";
-import { createDraft, deleteDraft, listDrafts, LOCAL_USER, readDrafts, updateDraft } from "./drafts";
+import {
+  createDraft,
+  deleteDraft,
+  listDrafts,
+  LOCAL_USER,
+  moveDraftBalloon,
+  readDrafts,
+  updateDraft,
+} from "./drafts";
 import { startRelayLink } from "./relay";
 import { startOnOpenTabs, syncSites } from "./sites";
 
@@ -51,6 +59,8 @@ async function handle(message: RequestMessage): Promise<unknown> {
       return createDraft(message.input, message.context, await getConfig());
     case "updateDraft":
       return updateDraft(message.id, message.input, message.targets, message.environment);
+    case "moveBalloon":
+      return moveDraftBalloon(message.id, message.balloon);
     case "deleteDraft":
       return deleteDraft(message.id);
     case "exportBackup":

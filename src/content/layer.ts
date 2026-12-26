@@ -1,5 +1,8 @@
 import { HOST_TAG } from "../core/host";
+import { type Box, referenceBox, toBox } from "../core/position";
+import type { Size } from "../core/types";
 import { h } from "../ui/dom";
+import type { Mark } from "./selection";
 import { STYLES } from "./styles";
 
 declare const __SHADOW_MODE__: ShadowRootMode;
@@ -79,16 +82,16 @@ export class Layer {
 
   /** マウスの下にある要素を囲む */
   hover(element: Element | null): void {
-    this.hovered.element = element;
+    this.hovered.mark = element && { element, area: null };
     updateFrame(this.hovered);
   }
 
-  /** 選んだ要素を囲む。2つ以上なら番号を付ける。見つからない要素は番号だけ飛ばす */
-  outline(elements: (Element | null)[]): void {
+  /** 選んだ場所を囲む。2つ以上なら番号を付ける。見つからないものは番号だけ飛ばす */
+  outline(marks: (Mark | null)[]): void {
     for (const frame of this.selected) frame.node.remove();
-    this.selected = elements.map((element, i) => {
-      const frame = createFrame(element);
-      if (elements.length > 1) frame.node.dataset.number = String(i + 1);
+    this.selected = marks.map((mark, i) => {
+      const frame = createFrame(mark);
+      if (marks.length > 1) frame.node.dataset.number = String(i + 1);
       return frame;
     });
     this.root.prepend(...this.selected.map((frame) => frame.node));
@@ -102,34 +105,44 @@ export class Layer {
 
 interface Frame {
   node: HTMLElement;
-  element: Element | null;
+  mark: Mark | null;
 }
 
-function createFrame(element: Element | null = null): Frame {
-  return { node: h("div", { className: "highlight", hidden: true }), element };
+function createFrame(mark: Mark | null = null): Frame {
+  return { node: h("div", { className: mark?.area ? "highlight area" : "highlight", hidden: true }), mark };
 }
 
-function updateFrame({ node, element }: Frame): void {
-  const rect = element?.isConnected ? element.getBoundingClientRect() : null;
-  node.hidden = !rect?.width || !rect.height;
-  if (!rect) return;
+function updateFrame({ node, mark }: Frame): void {
+  const box = mark?.element.isConnected ? boxOf(mark) : null;
+  node.hidden = !box?.width || !box.height;
+  if (!box) return;
   // 番号の札は要素の文字を隠さないよう枠の上に出す。上に余裕がなければ中に入れる
-  node.classList.toggle("at-top", rect.top < 20);
+  node.classList.toggle("at-top", box.top < 20);
+  moveTo(node, box);
+}
+
+function boxOf({ element, area }: Mark): Box {
+  return area ? toBox(referenceBox(element), area) : element.getBoundingClientRect();
+}
+
+export function moveTo(node: HTMLElement, { left, top, width, height }: Box): void {
   Object.assign(node.style, {
-    left: `${rect.left}px`,
-    top: `${rect.top}px`,
-    width: `${rect.width}px`,
-    height: `${rect.height}px`,
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${width}px`,
+    height: `${height}px`,
   });
 }
 
-/** 画面からはみ出さない位置に、指した点のそばへ置く */
-export function placeNear(card: HTMLElement, x: number, y: number): void {
-  const margin = 12;
-  const { width, height } = card.getBoundingClientRect();
-  const fits = (value: number, size: number, limit: number) =>
-    Math.max(margin, Math.min(value, limit - size - margin));
-  const right = x + margin + width <= innerWidth - margin ? x + margin : x - margin - width;
-  card.style.left = `${fits(right, width, innerWidth)}px`;
-  card.style.top = `${fits(y + margin, height, innerHeight)}px`;
+export const screenSize = (): Size => ({ width: innerWidth, height: innerHeight });
+
+export function sizeOf(node: HTMLElement): Size {
+  const { width, height } = node.getBoundingClientRect();
+  return { width, height };
+}
+
+/** 大きさは中身に任せて、位置だけを決める */
+export function placeAt(node: HTMLElement, { left, top }: Box): void {
+  node.style.left = `${left}px`;
+  node.style.top = `${top}px`;
 }

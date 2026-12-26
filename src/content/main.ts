@@ -1,11 +1,11 @@
 import { isConnected, send } from "../client";
+import { currentEnvironment } from "../core/browser";
 import { HOST_TAG } from "../core/host";
 import { isSamePage, toPageRef } from "../core/page";
-import type { Point } from "../core/position";
+import type { Box } from "../core/position";
 import type { AnnotationInput, PageRef, Target } from "../core/types";
 import { START_PICKING } from "../messages";
 import type { Located } from "./actions";
-import { currentEnvironment } from "../core/browser";
 import { Bubbles } from "./bubbles";
 import { Form } from "./form";
 import { Layer } from "./layer";
@@ -54,17 +54,24 @@ async function setup(): Promise<() => void> {
     return form.isOpen;
   };
   const bubbles = new Bubbles(layer, session.me, {
-    onEdit: ({ annotation, elements }, at) => {
+    onEdit: ({ annotation, marks }, at) => {
       if (isWriting()) return;
+      const original = annotation.targets.map((target, i) => ({
+        target: Promise.resolve(target),
+        mark: marks[i] ?? null,
+      }));
+      const selected: Selection[] = [...original];
       openForm({
         at,
         page: annotation.page,
         initial: annotation,
-        selected: annotation.targets.map((target, i) => ({
-          target: Promise.resolve(target),
-          element: elements[i] ?? null,
-        })),
-        save: (input, targets) => send("updateDraft", { id: annotation.id, input, targets }),
+        selected,
+        save: (input, targets) => {
+          // すべて選び直したら、画面サイズなどの記録も今のものに替える
+          const isKept = selected.some((selection) => original.includes(selection));
+          const environment = isKept ? undefined : currentEnvironment();
+          return send("updateDraft", { id: annotation.id, input, targets, environment });
+        },
       });
     },
     onDelete: async (annotation) => {
@@ -73,6 +80,9 @@ async function setup(): Promise<() => void> {
     },
     onRepaste: (located) => {
       if (!isWriting()) repaste(located);
+    },
+    onMoveBalloon: async ({ id }, balloon) => {
+      await send("moveBalloon", { id, balloon });
     },
   });
 
@@ -90,12 +100,12 @@ async function setup(): Promise<() => void> {
     }
     bubbles.closeDetail();
     picker.start({
-      guide: "指摘したい場所をクリックしてください（Escでやめる）",
-      onPick: (selection, x, y) => {
+      guide: "指摘したい場所をドラッグで囲むか、クリックしてください（Escでやめる）",
+      onPick: (selection, at) => {
         // 入力中にページが変わってもよいように、選んだときの状態を記録する
         const context = { page: currentPage(), ...currentEnvironment() };
         openForm({
-          at: { x, y },
+          at,
           page: context.page,
           selected: [selection],
           save: (input, targets) => send("createDraft", { input, context: { ...context, targets } }),
@@ -104,11 +114,13 @@ async function setup(): Promise<() => void> {
     });
   }
 
-  /** 見つからない要素だけを、1つずつ選び直す。全部選び終えるまで保存しない */
-  function repaste({ annotation, elements, missing }: Located): void {
+  /** 見つからない場所だけを、1つずつ選び直す。全部選び終えるまで保存しない */
+  function repaste({ annotation, marks, missing }: Located): void {
     const replaced = new Map<number, Selection>();
     const outline = () =>
-      layer.outline(elements.map((element, i) => (missing.includes(i) ? null : element) ?? replaced.get(i)?.element ?? null));
+      layer.outline(
+        marks.map((mark, i) => (missing.includes(i) ? null : mark) ?? replaced.get(i)?.mark ?? null),
+      );
     const save = async () => {
       if (!isSamePage(currentPage(), annotation.page)) {
         throw new Error("別のページに移ったため、貼り直しをやめました。");
@@ -130,9 +142,9 @@ async function setup(): Promise<() => void> {
         );
         return;
       }
-      const which = elements.length > 1 ? `${index + 1}番の要素の` : "";
+      const which = marks.length > 1 ? `${index + 1}番の` : "";
       picker.start({
-        guide: `${which}新しい場所をクリックしてください（Escでやめる）`,
+        guide: `${which}新しい場所をドラッグで囲むか、クリックしてください（Escでやめる）`,
         onPick: (selection) => {
           replaced.set(index, selection);
           next();
@@ -147,36 +159,42 @@ async function setup(): Promise<() => void> {
   function openForm({ at, page: formPage, initial, selected, save }: FormSession): void {
     form.close();
     const refresh = () => {
-      layer.outline(selected.map(({ element }) => element));
+      layer.outline(selected.map(({ mark }) => mark));
       form.showTargets(
-        selected.map(({ element }) => ({ found: element !== null })),
-        (index) => {
-          selected.splice(index, 1);
-          refresh();
+        selected.map(({ mark }) => ({ found: mark !== null })),
+        {
+          onReplace: choose,
+          onRemove: (index) => {
+            selected.splice(index, 1);
+            refresh();
+          },
         },
       );
     };
-    const canAdd = () => {
+    const canChoose = () => {
       if (isSamePage(currentPage(), formPage)) return true;
-      form.showProblem("別のページに移ったため、要素を追加できません。元のページに戻ってください。");
+      form.showProblem("別のページに移ったため、場所を選べません。元のページに戻ってください。");
       return false;
     };
-    addTarget = () => {
-      if (!canAdd()) return;
+    /** index の場所を選び直す。index が今の数と同じなら、新しく足す */
+    const choose = (index: number) => {
+      if (!canChoose()) return;
       form.hide();
+      const what = index < selected.length ? "新しい場所" : "一緒に指摘したい場所";
       picker.start({
-        guide: "一緒に指摘したい場所をクリックしてください（Escで入力に戻る）",
-        onPick: (selection, x, y) => {
-          form.reveal({ x, y });
-          if (!canAdd()) return;
-          selected.push(selection);
+        guide: `${what}をドラッグで囲むか、クリックしてください（Escで入力に戻る）`,
+        onPick: (selection, at) => {
+          form.reveal(at);
+          if (!canChoose()) return;
+          selected[index] = selection;
           refresh();
         },
         onCancel: () => form.reveal(),
       });
     };
+    addTarget = () => choose(selected.length);
     form.open({
-      ...at,
+      at,
       initial,
       onAddTarget: addTarget,
       onClose: () => {
@@ -216,7 +234,7 @@ async function setup(): Promise<() => void> {
 }
 
 interface FormSession {
-  at: Point;
+  at: Box;
   page: PageRef;
   initial?: AnnotationInput;
   selected: Selection[];

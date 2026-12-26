@@ -1,18 +1,20 @@
-import type { Annotation } from "../core/types";
-import type { Point } from "../core/position";
+import type { Box } from "../core/position";
+import type { Annotation, Point } from "../core/types";
+import type { Mark } from "./selection";
 
-/** 1件の指摘と、その要素が今のページで見つかっているか */
+/** 1件の指摘と、指した場所が今のページで見つかっているか */
 export interface Located {
   author: string;
   annotation: Annotation;
   /** targets と同じ順。見つからないものは null */
-  elements: (Element | null)[];
-  /** 印を出せない要素の番号（0から） */
+  marks: (Mark | null)[];
+  /** 印を出せない場所の番号（0から） */
   missing: number[];
 }
 
 export interface Handlers {
-  onEdit: (located: Located, at: Point) => void;
+  onEdit: (located: Located, at: Box) => void;
   onDelete: (annotation: Annotation) => Promise<void>;
   onRepaste: (located: Located) => void;
+  onMoveBalloon: (annotation: Annotation, balloon: Point) => Promise<void>;
 }

@@ -6,6 +6,7 @@ import type {
   Environment,
   PageKeys,
   PageRef,
+  Point,
   Target,
 } from "./core/types";
 
@@ -25,6 +26,8 @@ export interface Requests {
     args: { id: string; input: AnnotationInput; targets: Target[]; environment?: Environment };
     result: Annotation;
   };
+  /** 自分の指摘なら指摘と一緒に、ほかの人の指摘ならこのPCだけに保存する */
+  moveBalloon: { args: { id: string; balloon: Point }; result: null };
   deleteDraft: { args: { id: string }; result: null };
   exportBackup: { args: object; result: { fileName: string; count: number; text: string } };
 }

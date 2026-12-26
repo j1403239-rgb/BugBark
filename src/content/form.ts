@@ -1,11 +1,13 @@
 import { findInputProblem, KIND_LABELS, KINDS } from "../core/annotation";
+import { placeForm } from "../core/balloon";
+import { type Box, pointBox } from "../core/position";
 import type { AnnotationInput, Kind } from "../core/types";
 import { h } from "../ui/dom";
-import { type Layer, placeNear } from "./layer";
+import { type Layer, placeAt, screenSize, sizeOf } from "./layer";
 
 interface FormOptions {
-  x: number;
-  y: number;
+  /** 指した場所。入力欄は、ここを隠さないように置く */
+  at: Box;
   initial?: AnnotationInput;
   onAddTarget: () => void;
   onSave: (input: AnnotationInput) => Promise<void>;
@@ -18,7 +20,7 @@ export class Form {
   private card: HTMLFormElement | null = null;
   private targetList = h("div");
   private problem = h("p");
-  private place = { x: 0, y: 0 };
+  private place: Box = pointBox({ x: 0, y: 0 });
 
   constructor(private readonly layer: Layer) {}
 
@@ -50,27 +52,34 @@ export class Form {
     this.arrange();
   }
 
-  /** 選んだ要素の番号を並べる。found は、今のページで見つかっているかどうか */
-  showTargets(targets: { found: boolean }[], onRemove: (index: number) => void): void {
+  /** 選んだ場所の番号を並べる。found は、今のページで見つかっているかどうか */
+  showTargets(
+    targets: { found: boolean }[],
+    { onReplace, onRemove }: Record<"onReplace" | "onRemove", (index: number) => void>,
+  ): void {
     this.targetList.replaceChildren(
       ...targets.map(({ found }, i) => {
         const label = found ? `${i + 1}` : `${i + 1}（見つかりません）`;
-        const remove = h("button", { type: "button", title: `${i + 1}番の要素を外す` }, "×");
-        remove.ariaLabel = remove.title;
+        const replace = h("button", { type: "button", className: "replace" }, "選び直す");
+        replace.ariaLabel = `${i + 1}番の場所を選び直す`;
+        replace.addEventListener("click", () => onReplace(i));
+        const remove = h("button", { type: "button", className: "remove" }, "×");
+        remove.ariaLabel = remove.title = `${i + 1}番の場所を外す`;
         remove.addEventListener("click", () => onRemove(i));
-        return h("span", { className: "target" }, label, targets.length > 1 && remove);
+        return h("span", { className: "target" }, label, replace, targets.length > 1 && remove);
       }),
     );
     this.arrange();
   }
 
   private arrange(): void {
-    if (this.card && !this.card.hidden) placeNear(this.card, this.place.x, this.place.y);
+    if (!this.card || this.card.hidden) return;
+    placeAt(this.card, placeForm(sizeOf(this.card), this.place, screenSize()));
   }
 
-  open({ x, y, initial, onAddTarget, onSave, onClose }: FormOptions): void {
+  open({ at, initial, onAddTarget, onSave, onClose }: FormOptions): void {
     this.close();
-    this.place = { x, y };
+    this.place = at;
     const radios = KINDS.map((kind) =>
       h("input", { type: "radio", name: "kind", value: kind, checked: initial?.kind === kind }),
     );
@@ -87,7 +96,7 @@ export class Form {
     problem.setAttribute("role", "alert");
     this.problem = problem;
     this.targetList = h("div", { className: "targets" });
-    const add = h("button", { type: "button", className: "add" }, "＋ 要素を追加");
+    const add = h("button", { type: "button", className: "add" }, "＋ 場所を追加");
     add.addEventListener("click", onAddTarget);
     const save = h("button", { type: "submit", className: "primary" }, "下書きに保存");
     const cancel = h("button", { type: "button" }, "やめる");

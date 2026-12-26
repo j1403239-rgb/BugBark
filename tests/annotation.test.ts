@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createAnnotation, findInputProblem, updateAnnotation, upgradeAnnotation } from "../src/core/annotation";
+import {
+  createAnnotation,
+  findInputProblem,
+  moveBalloon,
+  updateAnnotation,
+  upgradeAnnotation,
+} from "../src/core/annotation";
 import { parseConfig } from "../src/core/config";
 import { canModify } from "../src/core/permission";
 import type { AnnotationContext, Target } from "../src/core/types";
@@ -10,6 +16,7 @@ const target: Target = {
   textHash: null,
   size: { width: 200.4, height: 48 },
   offset: { x: 0.5, y: 0.5 },
+  area: null,
   image: null,
   siblings: [],
   measured: { viewportWidth: 1440, os: "Windows" },
@@ -51,6 +58,24 @@ describe("指摘の入力", () => {
     expect(saved).not.toContain("secret");
     expect(saved).not.toContain("token");
     expect(saved).toContain("id=1");
+  });
+});
+
+describe("吹き出しの位置", () => {
+  const saved = createAnnotation({ kind: "good", comment: "a" }, context, meta);
+
+  it("動かしても、指している場所と内容は変わらない", () => {
+    const moved = moveBalloon(saved, { x: 10.4, y: -20 }, "2026-12-28T00:00:00Z");
+    expect(moved).toEqual({ ...saved, balloon: { x: 10, y: -20 }, updatedAt: "2026-12-28T00:00:00Z" });
+  });
+
+  it("コメントを直しても、動かした位置は残る", () => {
+    const moved = moveBalloon(saved, { x: 10, y: 20 }, meta.now);
+    expect(updateAnnotation(moved, { kind: "good", comment: "b" }, [target], meta.now).balloon).toEqual({ x: 10, y: 20 });
+  });
+
+  it("数字でない位置は受け付けない", () => {
+    expect(() => moveBalloon(saved, { x: Number.NaN, y: 0 }, meta.now)).toThrow("位置");
   });
 });
 

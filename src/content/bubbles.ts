@@ -1,7 +1,9 @@
 import { KIND_LABELS } from "../core/annotation";
+import { connect, placeBalloon, placeDetail } from "../core/balloon";
+import { currentEnvironment } from "../core/browser";
 import { type Change, CHANGE_LABELS, detectChanges } from "../core/changes";
 import { canModify } from "../core/permission";
-import type { Point } from "../core/position";
+import { type Box, centerOf } from "../core/position";
 import { resolveTarget } from "../core/resolve";
 import type { Annotation, DraftFile, Resolution, Target } from "../core/types";
 import { describeWidthGap } from "../core/width";
@@ -9,8 +11,8 @@ import { confirmButton } from "../ui/confirm";
 import { h } from "../ui/dom";
 import type { Handlers, Located } from "./actions";
 import { hash } from "./api";
-import { currentEnvironment } from "../core/browser";
-import { type Layer, placeNear } from "./layer";
+import { makeDraggable } from "./drag";
+import { type Layer, moveTo, placeAt, screenSize, sizeOf } from "./layer";
 import { type MissingItem, MissingList } from "./missing";
 import { type Placement, placeTarget } from "./placement";
 
@@ -21,31 +23,41 @@ const MISSING_DELAY = 1000;
 
 type Status = Placement["status"] | Exclude<Resolution["status"], "found">;
 
-/** 指摘の対象1つ分の印。文字の入った吹き出しは、見えている最初の印にだけ付ける */
+/** 指した場所1つ分の印。囲んだ範囲なら点線の枠、1点なら丸 */
 interface Spot {
   target: Target;
   element: Element | null;
   status: Status;
   changes: Change[];
   missingSince: number | null;
-  node: HTMLButtonElement;
-  balloon: HTMLElement;
-  meta: HTMLElement;
-  tags: HTMLElement;
+  node: HTMLElement;
 }
 
 interface Bubble {
   author: string;
   annotation: Annotation;
   spots: Spot[];
+  /** 文字の入った吹き出し。見えている最初の印から線を伸ばしてつなぐ */
+  balloon: HTMLButtonElement;
+  meta: HTMLElement;
+  tags: HTMLElement;
+  /** 今の表示。印が1つも見えていなければ null */
+  view: { mark: Box; balloon: Box } | null;
+}
+
+interface Detail {
+  bubble: Bubble;
+  card: HTMLElement;
+  /** 自分で動かしたあとは、指した場所に重なってもその位置に置く */
+  moved: boolean;
 }
 
 export class Bubbles {
   private bubbles: Bubble[] = [];
-  private detail: { bubble: Bubble; spot: Spot; card: HTMLElement } | null = null;
+  private detail: Detail | null = null;
   private resolving = false;
   private resolveAgain = false;
-  /** 同じ指摘の印どうしをつなぐ線 */
+  /** 印と吹き出しをつなぐ線と、同じ指摘の印どうしをつなぐ線 */
   private readonly lines = document.createElementNS(SVG, "svg");
   private readonly missingList: MissingList;
 
@@ -61,9 +73,15 @@ export class Bubbles {
 
   async show({ author, annotations }: DraftFile): Promise<void> {
     this.closeDetail();
-    for (const spot of this.spots()) spot.node.remove();
+    for (const { balloon, spots } of this.bubbles) {
+      balloon.remove();
+      for (const { node } of spots) node.remove();
+    }
     this.bubbles = annotations.map((annotation) => this.create(author, annotation));
-    this.lines.after(...this.spots().map((spot) => spot.node));
+    this.lines.after(
+      ...this.spots().map(({ node }) => node),
+      ...this.bubbles.map(({ balloon }) => balloon),
+    );
     await this.resolve();
   }
 
@@ -83,46 +101,58 @@ export class Bubbles {
     }
   }
 
+  /** 位置を調べる処理と、画面を書き換える処理を分けて、何度もページの配置を計算させない */
   reposition(): void {
-    const lines: SVGLineElement[] = [];
-    for (const bubble of this.bubbles) {
-      const points: Point[] = [];
-      for (const spot of bubble.spots) {
-        const placement = spot.element && placeTarget(spot.element, spot.target);
+    const placements = this.bubbles.map(({ spots }) =>
+      spots.map(({ element, target }) => element && placeTarget(element, target)),
+    );
+    const visible = this.bubbles.map((bubble, i) => {
+      const found = bubble.spots.flatMap((spot, j) => {
+        const placement = placements[i]![j];
         if (placement) spot.status = placement.status;
         spot.missingSince = isMissing(spot) ? (spot.missingSince ?? performance.now()) : null;
         spot.node.hidden = placement?.status !== "visible";
-        if (placement?.status !== "visible") continue;
-        const { point } = placement;
-        spot.balloon.hidden = points.length > 0;
-        spot.node.style.left = `${point.x}px`;
-        spot.node.style.top = `${point.y}px`;
-        spot.node.classList.toggle("below", point.y < 88);
-        spot.node.classList.toggle("leftward", point.x > innerWidth - 250);
-        const previous = points.at(-1);
-        if (previous) lines.push(drawLine(previous, point));
-        points.push(point);
+        if (placement?.status !== "visible") return [];
+        moveTo(spot.node, placement.shown);
+        return [placement];
+      });
+      updateText(bubble);
+      bubble.balloon.hidden = found.length === 0;
+      return found;
+    });
+    const sizes = this.bubbles.map(({ balloon }) => sizeOf(balloon));
+
+    const lines: SVGLineElement[] = [];
+    this.bubbles.forEach((bubble, i) => {
+      const [first, ...others] = visible[i]!;
+      if (!first) {
+        bubble.view = null;
+        return;
       }
-      const summary = summarize(bubble);
-      const tags = tagsOf(bubble);
-      for (const spot of bubble.spots) {
-        if (spot.meta.textContent !== summary) spot.meta.textContent = summary;
-        if (spot.tags.dataset.key === tags.join()) continue;
-        spot.tags.dataset.key = tags.join();
-        spot.tags.replaceChildren(...tags.map((tag) => h("span", { className: "tag" }, tag)));
+      const { mark, shown } = first;
+      const balloon = placeBalloon(sizes[i]!, mark, bubble.annotation.balloon, screenSize());
+      bubble.view = { mark, balloon };
+      placeAt(bubble.balloon, balloon);
+      let previous = shown;
+      for (const other of others) {
+        lines.push(...drawLine("link", previous, other.shown));
+        previous = other.shown;
       }
-    }
+      const opened = this.detail?.bubble === bubble ? this.placeDetail(this.detail) : null;
+      lines.push(...drawLine("leader", shown, opened ?? balloon));
+    });
     this.lines.replaceChildren(...lines);
     this.missingList.update(this.bubbles.flatMap(toMissingItem));
-    if (this.detail?.spot.node.hidden) this.closeDetail();
-    else if (this.detail) this.placeDetail();
+    if (this.detail && !this.detail.bubble.view) this.closeDetail();
   }
 
   closeDetail(): void {
     if (!this.detail) return;
     this.detail.card.remove();
+    this.detail.bubble.balloon.classList.remove("opened");
     this.detail = null;
     this.layer.outline([]);
+    this.reposition();
   }
 
   private spots(): Spot[] {
@@ -130,52 +160,77 @@ export class Bubbles {
   }
 
   private create(author: string, annotation: Annotation): Bubble {
-    const numbered = annotation.targets.length > 1;
-    const bubble: Bubble = { author, annotation, spots: [] };
-    bubble.spots = annotation.targets.map((target, i) => {
-      const meta = h("span", { className: "meta" });
-      const tags = h("span", { className: "tags" });
-      const excerpt = h("span", { className: "excerpt" }, annotation.comment);
-      const balloon = h("span", { className: "balloon" }, meta, excerpt, tags);
+    const { targets, comment } = annotation;
+    const numbered = targets.length > 1;
+    const meta = h("span", { className: "meta" });
+    const tags = h("span", { className: "tags" });
+    const excerpt = h("span", { className: "excerpt" }, comment);
+    const balloon = h("button", { type: "button", className: "balloon", hidden: true }, meta, excerpt, tags);
+    const bubble: Bubble = { author, annotation, spots: [], balloon, meta, tags, view: null };
+    const toggle = () => {
+      const wasOpen = this.detail?.bubble === bubble;
+      this.closeDetail();
+      if (!wasOpen) this.openDetail(bubble);
+    };
+    balloon.addEventListener("click", toggle);
+    this.makeMovable(balloon, bubble);
+    bubble.spots = targets.map((target, i) => {
+      const dot = h("button", { type: "button", className: "dot" }, numbered && String(i + 1));
+      dot.ariaLabel = `${numbered ? `${i + 1}番の対象: ` : ""}${comment}`;
+      dot.addEventListener("click", toggle);
       const node = h(
-        "button",
-        { type: "button", className: numbered ? "bubble numbered" : "bubble", hidden: true },
-        h("span", { className: "dot" }, numbered && String(i + 1)),
-        balloon,
+        "div",
+        { className: `bubble${numbered ? " numbered" : ""}${target.area ? " area" : ""}`, hidden: true },
+        // 囲みは枠で場所が分かるので、番号が要るときだけ丸を付ける
+        (numbered || !target.area) && dot,
       );
-      node.ariaLabel = `${numbered ? `${i + 1}番の対象: ` : ""}${annotation.comment}`;
-      const spot: Spot = {
-        target,
-        element: null,
-        status: "notFound",
-        changes: [],
-        missingSince: null,
-        node,
-        balloon,
-        meta,
-        tags,
-      };
-      node.addEventListener("click", () => {
-        const wasOpen = this.detail?.spot === spot;
-        this.closeDetail();
-        if (!wasOpen) this.openDetail(bubble, spot);
-      });
-      return spot;
+      return { target, element: null, status: "notFound", changes: [], missingSince: null, node };
     });
     return bubble;
   }
 
-  private openDetail(bubble: Bubble, spot: Spot): void {
+  /** 吹き出しだけを動かす。指している場所は変わらない */
+  private makeMovable(handle: HTMLElement, bubble: Bubble): void {
+    let from: Box | null = null;
+    let before = bubble.annotation;
+    makeDraggable(handle, {
+      onStart: () => {
+        before = bubble.annotation;
+        const { detail } = this;
+        from = detail?.bubble === bubble ? detail.card.getBoundingClientRect() : (bubble.view?.balloon ?? null);
+        if (detail?.bubble === bubble) detail.moved = true;
+      },
+      onMove: (by) => {
+        if (!from || !bubble.view) return;
+        const center = centerOf(bubble.view.mark);
+        const balloon = { x: from.left + by.x - center.x, y: from.top + by.y - center.y };
+        bubble.annotation = { ...bubble.annotation, balloon };
+        this.reposition();
+      },
+      onDrop: () => {
+        const { balloon } = bubble.annotation;
+        if (!balloon || bubble.annotation === before) return;
+        this.handlers.onMoveBalloon(bubble.annotation, balloon).catch((error: unknown) => {
+          bubble.annotation = before;
+          this.reposition();
+          this.layer.notify(error instanceof Error ? error.message : "位置を保存できませんでした。");
+        });
+      },
+    });
+  }
+
+  private openDetail(bubble: Bubble): void {
     const { annotation } = bubble;
     const field = (title: string, text: string | null | undefined) =>
       text ? h("div", { className: "field" }, h("strong", {}, title), h("p", {}, text)) : null;
     const problem = h("p", { className: "problem", hidden: true });
     const close = h("button", { type: "button" }, "閉じる");
     const actions = h("div", { className: "actions" }, close);
+    const handle = h("div", { className: "meta handle", title: "つかんで動かせます" }, summarize(bubble));
     const card = h(
       "div",
       { className: "card detail" },
-      h("div", { className: "meta" }, summarize(bubble)),
+      handle,
       h("p", { className: "comment" }, annotation.comment),
       field("操作手順", annotation.steps),
       field("期待する動き", annotation.expected),
@@ -185,28 +240,45 @@ export class Bubbles {
       actions,
     );
     close.addEventListener("click", () => this.closeDetail());
+    this.makeMovable(handle, bubble);
 
     if (canModify(bubble.author, this.me)) {
       const edit = h("button", { type: "button" }, "直す");
       edit.addEventListener("click", () => {
-        const { left, top } = spot.node.getBoundingClientRect();
+        const at = bubble.view?.mark ?? card.getBoundingClientRect();
         this.closeDetail();
-        this.handlers.onEdit(toLocated(bubble), { x: left, y: top });
+        this.handlers.onEdit(toLocated(bubble), at);
       });
       actions.prepend(confirmButton("消す", () => this.handlers.onDelete(annotation), problem), edit);
     }
 
-    this.detail = { bubble, spot, card };
+    this.detail = { bubble, card, moved: false };
+    bubble.balloon.classList.add("opened");
     this.layer.root.append(card);
-    this.layer.outline(bubble.spots.map(({ element }) => element));
-    this.placeDetail();
+    // 囲みは枠が出ているので、1点を指したものだけ要素を囲む
+    this.layer.outline(toLocated(bubble).marks.map((mark) => (mark?.area ? null : mark)));
+    this.reposition();
   }
 
-  private placeDetail(): void {
-    if (!this.detail) return;
-    const { spot, card } = this.detail;
-    placeNear(card, Number.parseFloat(spot.node.style.left), Number.parseFloat(spot.node.style.top));
+  private placeDetail({ bubble, card, moved }: Detail): Box | null {
+    if (!bubble.view) return null;
+    const { mark, balloon } = bubble.view;
+    const size = sizeOf(card);
+    const box = moved
+      ? placeBalloon(size, mark, bubble.annotation.balloon, screenSize())
+      : placeDetail(size, balloon, mark, screenSize());
+    placeAt(card, box);
+    return box;
   }
+}
+
+function updateText(bubble: Bubble): void {
+  const summary = summarize(bubble);
+  if (bubble.meta.textContent !== summary) bubble.meta.textContent = summary;
+  const tags = tagsOf(bubble);
+  if (bubble.tags.dataset.key === tags.join()) return;
+  bubble.tags.dataset.key = tags.join();
+  bubble.tags.replaceChildren(...tags.map((tag) => h("span", { className: "tag" }, tag)));
 }
 
 async function locate(spot: Spot): Promise<void> {
@@ -240,7 +312,7 @@ function toLocated({ author, annotation, spots }: Bubble): Located {
   return {
     author,
     annotation,
-    elements: spots.map(({ element }) => element),
+    marks: spots.map(({ element, target }) => element && { element, area: target.area }),
     missing: spots.flatMap((spot, i) => (isMissing(spot) ? [i] : [])),
   };
 }
@@ -300,9 +372,13 @@ function describeChanges({ spots }: Bubble): string | null {
   return lines.join("\n") || null;
 }
 
-function drawLine(from: Point, to: Point): SVGLineElement {
+/** 重なっているときは、線を引かない */
+function drawLine(className: "leader" | "link", from: Box, to: Box): SVGLineElement[] {
+  const ends = connect(from, to);
+  if (!ends) return [];
   const line = document.createElementNS(SVG, "line");
-  const ends = { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
-  for (const [name, value] of Object.entries(ends)) line.setAttribute(name, String(value));
-  return line;
+  const [start, end] = ends;
+  const attributes = { class: className, x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+  for (const [name, value] of Object.entries(attributes)) line.setAttribute(name, String(value));
+  return [line];
 }

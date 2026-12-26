@@ -1,23 +1,38 @@
-import { clampToBox, type Point, referenceBox, toPoint } from "../core/position";
+import { type Box, centerOf, clampToBox, pointBox, referenceBox, toBox, toPoint } from "../core/position";
 import type { Target } from "../core/types";
 
 /**
- * visible: 印を出せる
+ * visible: 印を出せる。mark は指した場所の全体、shown はスクロール枠に隠れた分を除いた部分
  * offscreen: スクロールすれば見える
  * hidden: 閉じたメニューの中など、スクロールしても見えない
  */
-export type Placement = { status: "visible"; point: Point } | { status: "offscreen" | "hidden" };
+export type Placement =
+  | { status: "visible"; mark: Box; shown: Box }
+  | { status: "offscreen" | "hidden" };
 
 const HIDDEN: Placement = { status: "hidden" };
 const OFFSCREEN: Placement = { status: "offscreen" };
+
+const AXES = [
+  { start: "left", length: "width", overflow: "overflowX" },
+  { start: "top", length: "height", overflow: "overflowY" },
+] as const;
+type Axis = (typeof AXES)[number];
 
 export function placeTarget(element: Element, target: Target): Placement {
   if (!isRendered(element)) return HIDDEN;
   const rect = element.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0 || isOutsidePage(rect)) return HIDDEN;
 
-  const point = clampToBox(rect, toPoint(referenceBox(element), target.offset));
-  let clipped = point.x < 0 || point.y < 0 || point.x > innerWidth || point.y > innerHeight;
+  const reference = referenceBox(element);
+  const mark = target.area
+    ? toBox(reference, target.area)
+    : pointBox(clampToBox(rect, toPoint(reference, target.offset)));
+  // 要素からはみ出して囲んだ分は、見えているかどうかの判断に使わない
+  const core = target.area ? intersect(mark, rect) : mark;
+  const shown = { ...mark };
+  const screen = { left: 0, top: 0, width: innerWidth, height: innerHeight };
+  let clipped = AXES.some((axis) => isOutside(core, screen, axis));
 
   let { position } = getComputedStyle(element);
   for (
@@ -30,20 +45,39 @@ export function placeTarget(element: Element, target: Target): Placement {
     if (position === "absolute" && style.position === "static") continue;
     position = style.position;
     const box = node.getBoundingClientRect();
-    const outside = {
-      x: point.x < box.left || point.x > box.right,
-      y: point.y < box.top || point.y > box.bottom,
-    };
-    for (const [out, overflow] of [
-      [outside.x, style.overflowX],
-      [outside.y, style.overflowY],
-    ] as const) {
-      if (!out || overflow === "visible") continue;
-      if (overflow === "hidden" || overflow === "clip") return HIDDEN;
-      clipped = true;
+    for (const axis of AXES) {
+      const overflow = style[axis.overflow];
+      if (overflow === "visible") continue;
+      if (!isOutside(core, box, axis)) cut(shown, core, box, axis);
+      else if (overflow === "hidden" || overflow === "clip") return HIDDEN;
+      else clipped = true;
     }
   }
-  return clipped ? OFFSCREEN : { status: "visible", point };
+  return clipped ? OFFSCREEN : { status: "visible", mark, shown };
+}
+
+function intersect(a: Box, b: Box): Box {
+  const left = Math.max(a.left, b.left);
+  const top = Math.max(a.top, b.top);
+  const width = Math.min(a.left + a.width, b.left + b.width) - left;
+  const height = Math.min(a.top + a.height, b.top + b.height) - top;
+  return width > 0 && height > 0 ? { left, top, width, height } : pointBox(clampToBox(b, centerOf(a)));
+}
+
+function isOutside(core: Box, box: Box, { start, length }: Axis): boolean {
+  const [from, to] = [box[start], box[start] + box[length]];
+  const [first, last] = [core[start], core[start] + core[length]];
+  return first === last ? first < from || first > to : last <= from || first >= to;
+}
+
+/** 要素がスクロール枠などに隠れている側だけ、囲みも切り取る */
+function cut(shown: Box, core: Box, box: Box, { start, length }: Axis): void {
+  const [from, to] = [box[start], box[start] + box[length]];
+  let [first, last] = [shown[start], shown[start] + shown[length]];
+  if (core[start] < from) first = Math.max(first, from);
+  if (core[start] + core[length] > to) last = Math.min(last, to);
+  shown[start] = first;
+  shown[length] = last - first;
 }
 
 function isRendered(element: Element): boolean {

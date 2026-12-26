@@ -1,6 +1,6 @@
 import { HOST_TAG, siblingsOf } from "./host";
 import { buildSelectors } from "./selectors";
-import type { Hasher, Ratio, SiblingLevel, Size, Target } from "./types";
+import type { Hasher, SiblingLevel, Size, Target } from "./types";
 
 /** 人が文字を入れる場所。ここの文字は、ハッシュにもしない */
 const EDITABLE =
@@ -101,7 +101,7 @@ export function readImageSource(image: HTMLImageElement): string | null {
 /** 対象の要素の手がかりを作る。ページが変わる前に読み終えるよう、ハッシュの計算は最後にまとめて行う */
 export async function describeTarget(
   element: Element,
-  offset: Ratio,
+  place: Pick<Target, "offset" | "area">,
   size: Size,
   measured: Target["measured"],
   hash: Hasher,
@@ -120,7 +120,8 @@ export async function describeTarget(
     tag: element.localName,
     textHash,
     size,
-    offset,
+    offset: place.offset,
+    area: place.area,
     image: naturalSize && { srcHash, naturalSize },
     measured,
     siblings: levels.map(

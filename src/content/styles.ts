@@ -1,3 +1,5 @@
+import { CORNER } from "../core/balloon";
+
 export const STYLES = `
 :host {
   all: initial !important;
@@ -11,13 +13,13 @@ export const STYLES = `
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-.curtain, .bubble, .card, .missing-toggle { pointer-events: auto; }
-.curtain, .guide, .highlight, .card, .bubble, .lines, .missing-toggle {
+.curtain, .dot, .balloon, .card, .missing-toggle { pointer-events: auto; }
+.curtain, .guide, .highlight, .area, .card, .bubble, .balloon, .lines, .missing-toggle {
   position: fixed;
   font: 13px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
   color: #1f2328;
 }
-.curtain { inset: 0; cursor: crosshair; }
+.curtain { inset: 0; cursor: crosshair; touch-action: none; }
 .guide {
   top: 16px; left: 50%; transform: translateX(-50%);
   padding: 8px 16px; border-radius: 999px;
@@ -40,9 +42,13 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
   outline: 2px solid #b45309; outline-offset: 1px;
 }
 
-.bubble { width: 0; height: 0; padding: 0; border: 0; background: none; text-align: left; }
+/* 囲んだ範囲。下のページはそのまま操作できる */
+.area {
+  border: 2px dashed #b45309; border-radius: ${CORNER}px; background: rgb(245 158 11 / .06);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .6);
+}
 .dot {
-  position: absolute; left: -6px; top: -6px; width: 12px; height: 12px;
+  position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; padding: 0;
   border: 2px solid #fff; border-radius: 50%; background: #b45309;
   box-shadow: 0 0 0 1px rgb(0 0 0 / .3);
 }
@@ -50,19 +56,17 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
   left: -10px; top: -10px; width: 20px; height: 20px;
   color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; text-align: center;
 }
-.numbered .balloon { bottom: 16px; }
-.numbered.below .balloon { bottom: auto; top: 16px; }
 .lines { inset: 0; width: 100%; height: 100%; }
-.lines line { stroke: #b45309; stroke-width: 2; stroke-dasharray: 6 4; }
+.lines line { stroke: #b45309; stroke-width: 2; }
+.lines .link { stroke-dasharray: 6 4; }
 .balloon {
-  position: absolute; left: -6px; bottom: 12px;
   display: grid; width: max-content; max-width: 230px; padding: 5px 10px;
-  border: 1.5px dashed #b45309; border-radius: 10px 10px 10px 2px;
-  background: #fffbeb; box-shadow: 0 2px 8px rgb(0 0 0 / .18);
+  border: 1.5px solid #b45309; border-radius: ${CORNER}px; background: #fffbeb; text-align: left;
+  box-shadow: 0 2px 8px rgb(0 0 0 / .18); cursor: grab; touch-action: none; user-select: none;
 }
-.below .balloon { bottom: auto; top: 12px; border-radius: 2px 10px 10px 10px; }
-.leftward .balloon { left: auto; right: -6px; border-radius: 10px 10px 2px 10px; }
-.leftward.below .balloon { border-radius: 10px 2px 10px 10px; }
+.balloon.opened { visibility: hidden; }
+.balloon:active, .handle:active { cursor: grabbing; }
+.handle { margin: -14px -14px 0; padding: 14px 14px 4px; cursor: grab; touch-action: none; user-select: none; }
 .meta { font-size: 11px; color: #92400e; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .tags:empty { display: none; }
@@ -85,7 +89,8 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
   display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px;
   border-radius: 999px; background: #b45309; color: #fff; font-size: 12px;
 }
-.target button { padding: 0 2px; border: 0; background: none; line-height: 1; }
+.target button { padding: 0 2px; border: 0; background: none; }
+.target .replace { margin-left: 4px; font-size: 11px; text-decoration: underline; }
 .add { margin-left: auto; padding: 3px 9px; border: 1px dashed #b45309; border-radius: 6px; background: #fff; color: #92400e; font-size: 12px; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0 0 3px; }

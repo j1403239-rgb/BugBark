@@ -12,6 +12,15 @@ export interface Ratio {
   y: number;
 }
 
+/** 画面の上の位置（px） */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** ドラッグで囲んだ範囲。要素に対する割合で、要素からはみ出した分は0未満や1より大きくなる */
+export interface Area extends Ratio, Size {}
+
 /** クリーンリンク。query と hashPath には、設定で残すと決めた部分だけが入る */
 export interface PageRef {
   origin: string;
@@ -51,6 +60,8 @@ export interface Target {
   size: Size;
   /** 画像のときは、枠ではなく画像そのものの中の位置 */
   offset: Ratio;
+  /** 囲まずに、1点を指したときは null */
+  area: Area | null;
   image: ImageInfo | null;
   siblings: SiblingLevel[];
   /** size を測ったときの画面。大きさの変化は、同じ条件のときだけ比べる */
@@ -82,6 +93,8 @@ export interface Annotation extends AnnotationInput, AnnotationContext {
   createdAt: string;
   updatedAt: string;
   branch: string;
+  /** 指した場所の中心から見た、吹き出しの左上（px）。動かしていなければ null で、自動で置く */
+  balloon: Point | null;
 }
 
 export interface DraftFile {
