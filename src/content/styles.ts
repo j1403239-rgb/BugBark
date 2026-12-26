@@ -7,11 +7,12 @@ export const STYLES = `
   pointer-events: none !important;
   display: block !important;
 }
+:host::backdrop { display: none !important; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-.curtain, .bubble, .card { pointer-events: auto; }
-.curtain, .guide, .highlight, .card, .bubble, .lines {
+.curtain, .bubble, .card, .missing-toggle { pointer-events: auto; }
+.curtain, .guide, .highlight, .card, .bubble, .lines, .missing-toggle {
   position: fixed;
   font: 13px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
   color: #1f2328;
@@ -55,7 +56,7 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
 .lines line { stroke: #b45309; stroke-width: 2; stroke-dasharray: 6 4; }
 .balloon {
   position: absolute; left: -6px; bottom: 12px;
-  display: grid; width: max-content; max-width: 200px; padding: 5px 10px;
+  display: grid; width: max-content; max-width: 230px; padding: 5px 10px;
   border: 1.5px dashed #b45309; border-radius: 10px 10px 10px 2px;
   background: #fffbeb; box-shadow: 0 2px 8px rgb(0 0 0 / .18);
 }
@@ -63,6 +64,12 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
 .leftward .balloon { left: auto; right: -6px; border-radius: 10px 10px 2px 10px; }
 .leftward.below .balloon { border-radius: 10px 2px 10px 10px; }
 .meta { font-size: 11px; color: #92400e; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tags:empty { display: none; }
+.tag {
+  padding: 0 6px; border-radius: 4px; background: #1f2328; color: #fff;
+  font-size: 11px; white-space: nowrap;
+}
 .excerpt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .card {
@@ -101,6 +108,19 @@ textarea {
 .actions .primary { border-color: #92400e; background: #92400e; color: #fff; }
 .actions .danger { color: #b91c1c; margin-right: auto; }
 .actions button:disabled { opacity: .5; cursor: default; }
+
+.missing-toggle {
+  right: 16px; bottom: 16px; padding: 6px 14px;
+  border: 1.5px dashed #b45309; border-radius: 999px; background: #fffbeb;
+  box-shadow: 0 2px 8px rgb(0 0 0 / .18);
+}
+.missing { right: 16px; bottom: 60px; width: 320px; max-height: min(420px, calc(100vh - 80px)); }
+.missing-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.missing-head button { padding: 2px 10px; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; font-size: 12px; }
+.missing ul { margin: 0; padding: 0; list-style: none; }
+.missing li { margin-top: 10px; padding-top: 10px; border-top: 1px solid #d0d7de; }
+.missing p { margin: 2px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.missing .reason { color: #59636e; font-size: 12px; }
 
 .detail p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail .comment { margin: 2px 0 10px; font-size: 14px; }

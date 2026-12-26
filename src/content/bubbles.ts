@@ -1,32 +1,42 @@
 import { KIND_LABELS } from "../core/annotation";
+import { type Change, CHANGE_LABELS, detectChanges } from "../core/changes";
 import { canModify } from "../core/permission";
-import { clampToBox, type Point, referenceBox, toPoint } from "../core/position";
+import type { Point } from "../core/position";
 import { resolveTarget } from "../core/resolve";
-import type { Annotation, DraftFile, Target } from "../core/types";
+import type { Annotation, DraftFile, Resolution, Target } from "../core/types";
+import { describeWidthGap } from "../core/width";
 import { h } from "../ui/dom";
+import { deleteButton, type Handlers, type Located } from "./actions";
 import { hash } from "./api";
+import { currentEnvironment } from "./browser";
 import { type Layer, placeNear } from "./layer";
+import { type MissingItem, MissingList } from "./missing";
+import { type Placement, placeTarget } from "./placement";
 
 const SVG = "http://www.w3.org/2000/svg";
+
+/** 読み込み中の一瞬だけ見つからないものを、一覧に出さないための待ち時間 */
+const MISSING_DELAY = 1000;
+
+type Status = Placement["status"] | Exclude<Resolution["status"], "found">;
 
 /** 指摘の対象1つ分の印。文字の入った吹き出しは、見えている最初の印にだけ付ける */
 interface Spot {
   target: Target;
   element: Element | null;
+  status: Status;
+  changes: Change[];
+  missingSince: number | null;
   node: HTMLButtonElement;
   balloon: HTMLElement;
   meta: HTMLElement;
+  tags: HTMLElement;
 }
 
 interface Bubble {
   author: string;
   annotation: Annotation;
   spots: Spot[];
-}
-
-interface Handlers {
-  onEdit: (annotation: Annotation, elements: (Element | null)[], at: Point) => void;
-  onDelete: (annotation: Annotation) => Promise<void>;
 }
 
 export class Bubbles {
@@ -36,6 +46,7 @@ export class Bubbles {
   private resolveAgain = false;
   /** 同じ指摘の印どうしをつなぐ線 */
   private readonly lines = document.createElementNS(SVG, "svg");
+  private readonly missingList: MissingList;
 
   constructor(
     private readonly layer: Layer,
@@ -44,6 +55,7 @@ export class Bubbles {
   ) {
     this.lines.setAttribute("class", "lines");
     this.layer.root.append(this.lines);
+    this.missingList = new MissingList(layer, me, handlers);
   }
 
   async show({ author, annotations }: DraftFile): Promise<void> {
@@ -62,12 +74,7 @@ export class Bubbles {
     try {
       while (this.resolveAgain) {
         this.resolveAgain = false;
-        await Promise.all(
-          this.spots().map(async (spot) => {
-            const result = await resolveTarget(spot.target, document, hash);
-            spot.element = result.status === "found" ? result.element : null;
-          }),
-        );
+        await Promise.all(this.spots().map(locate));
         this.reposition();
       }
     } finally {
@@ -80,22 +87,32 @@ export class Bubbles {
     for (const bubble of this.bubbles) {
       const points: Point[] = [];
       for (const spot of bubble.spots) {
-        const { element, node, balloon, meta } = spot;
-        const point = element && visiblePoint(element, spot.target);
-        node.hidden = !point;
-        if (!point) continue;
-        balloon.hidden = points.length > 0;
-        meta.textContent = summarize(bubble);
-        node.style.left = `${point.x}px`;
-        node.style.top = `${point.y}px`;
-        node.classList.toggle("below", point.y < 72);
-        node.classList.toggle("leftward", point.x > innerWidth - 220);
+        const placement = spot.element && placeTarget(spot.element, spot.target);
+        if (placement) spot.status = placement.status;
+        spot.missingSince = isMissing(spot) ? (spot.missingSince ?? performance.now()) : null;
+        spot.node.hidden = placement?.status !== "visible";
+        if (placement?.status !== "visible") continue;
+        const { point } = placement;
+        spot.balloon.hidden = points.length > 0;
+        spot.node.style.left = `${point.x}px`;
+        spot.node.style.top = `${point.y}px`;
+        spot.node.classList.toggle("below", point.y < 88);
+        spot.node.classList.toggle("leftward", point.x > innerWidth - 250);
         const previous = points.at(-1);
         if (previous) lines.push(drawLine(previous, point));
         points.push(point);
       }
+      const summary = summarize(bubble);
+      const tags = tagsOf(bubble);
+      for (const spot of bubble.spots) {
+        if (spot.meta.textContent !== summary) spot.meta.textContent = summary;
+        if (spot.tags.dataset.key === tags.join()) continue;
+        spot.tags.dataset.key = tags.join();
+        spot.tags.replaceChildren(...tags.map((tag) => h("span", { className: "tag" }, tag)));
+      }
     }
     this.lines.replaceChildren(...lines);
+    this.missingList.update(this.bubbles.flatMap(toMissingItem));
     if (this.detail?.spot.node.hidden) this.closeDetail();
     else if (this.detail) this.placeDetail();
   }
@@ -116,12 +133,9 @@ export class Bubbles {
     const bubble: Bubble = { author, annotation, spots: [] };
     bubble.spots = annotation.targets.map((target, i) => {
       const meta = h("span", { className: "meta" });
-      const balloon = h(
-        "span",
-        { className: "balloon" },
-        meta,
-        h("span", { className: "excerpt" }, annotation.comment),
-      );
+      const tags = h("span", { className: "tags" });
+      const excerpt = h("span", { className: "excerpt" }, annotation.comment);
+      const balloon = h("span", { className: "balloon" }, meta, excerpt, tags);
       const node = h(
         "button",
         { type: "button", className: numbered ? "bubble numbered" : "bubble", hidden: true },
@@ -129,7 +143,17 @@ export class Bubbles {
         balloon,
       );
       node.ariaLabel = `${numbered ? `${i + 1}番の対象: ` : ""}${annotation.comment}`;
-      const spot: Spot = { target, element: null, node, balloon, meta };
+      const spot: Spot = {
+        target,
+        element: null,
+        status: "notFound",
+        changes: [],
+        missingSince: null,
+        node,
+        balloon,
+        meta,
+        tags,
+      };
       node.addEventListener("click", () => {
         const wasOpen = this.detail?.spot === spot;
         this.closeDetail();
@@ -142,7 +166,7 @@ export class Bubbles {
 
   private openDetail(bubble: Bubble, spot: Spot): void {
     const { annotation } = bubble;
-    const field = (title: string, text: string | undefined) =>
+    const field = (title: string, text: string | null | undefined) =>
       text ? h("div", { className: "field" }, h("strong", {}, title), h("p", {}, text)) : null;
     const problem = h("p", { className: "problem", hidden: true });
     const close = h("button", { type: "button" }, "閉じる");
@@ -154,6 +178,8 @@ export class Bubbles {
       h("p", { className: "comment" }, annotation.comment),
       field("操作手順", annotation.steps),
       field("期待する動き", annotation.expected),
+      field("指摘したあとの変更", describeChanges(bubble)),
+      field("画面の幅", widthGapOf(annotation)),
       problem,
       actions,
     );
@@ -161,30 +187,12 @@ export class Bubbles {
 
     if (canModify(bubble.author, this.me)) {
       const edit = h("button", { type: "button" }, "直す");
-      const remove = h("button", { type: "button", className: "danger" }, "消す");
       edit.addEventListener("click", () => {
         const { left, top } = spot.node.getBoundingClientRect();
         this.closeDetail();
-        const elements = bubble.spots.map(({ element }) => element);
-        this.handlers.onEdit(annotation, elements, { x: left, y: top });
+        this.handlers.onEdit(toLocated(bubble), { x: left, y: top });
       });
-      let confirmed = false;
-      remove.addEventListener("click", async () => {
-        if (!confirmed) {
-          confirmed = true;
-          remove.textContent = "本当に消す";
-          return;
-        }
-        remove.disabled = true;
-        try {
-          await this.handlers.onDelete(annotation);
-        } catch (error) {
-          problem.textContent = error instanceof Error ? error.message : "消せませんでした。";
-          problem.hidden = false;
-          remove.disabled = false;
-        }
-      });
-      actions.prepend(remove, edit);
+      actions.prepend(deleteButton(() => this.handlers.onDelete(annotation), problem), edit);
     }
 
     this.detail = { bubble, spot, card };
@@ -200,12 +208,95 @@ export class Bubbles {
   }
 }
 
+async function locate(spot: Spot): Promise<void> {
+  const result = await resolveTarget(spot.target, document, hash);
+  if (result.status !== "found") {
+    spot.element = null;
+    spot.status = result.status;
+    spot.changes = [];
+    return;
+  }
+  const { width, height } = result.element.getBoundingClientRect();
+  const { viewport, os } = currentEnvironment();
+  // 閉じているメニューの中では大きさが0になるので、変わったかどうかは開いてから調べる
+  spot.changes =
+    width > 0 && height > 0
+      ? await detectChanges(
+          result.element,
+          spot.target,
+          { size: { width, height }, viewportWidth: viewport.width, os },
+          hash,
+        )
+      : [];
+  spot.element = result.element;
+}
+
+function isMissing({ status }: Spot): boolean {
+  return status === "hidden" || status === "ambiguous" || status === "notFound";
+}
+
+function toLocated({ author, annotation, spots }: Bubble): Located {
+  return {
+    author,
+    annotation,
+    elements: spots.map(({ element }) => element),
+    missing: spots.flatMap((spot, i) => (isMissing(spot) ? [i] : [])),
+  };
+}
+
+function toMissingItem(bubble: Bubble): MissingItem[] {
+  const now = performance.now();
+  const missing = bubble.spots.filter(
+    ({ missingSince }) => missingSince !== null && now - missingSince >= MISSING_DELAY,
+  );
+  if (missing.length === 0) return [];
+  const total = bubble.spots.length;
+  const scope = total > 1 ? `${total}か所のうち${missing.length}か所: ` : "";
+  return [
+    {
+      ...toLocated(bubble),
+      reason: scope + describeReason(missing),
+      widthGap: widthGapOf(bubble.annotation),
+    },
+  ];
+}
+
+function describeReason(missing: Spot[]): string {
+  if (missing.every(({ status }) => status === "hidden")) {
+    return "閉じているメニューやポップアップの中にあります。開くと、元の場所に出ます。";
+  }
+  if (missing.some(({ status }) => status === "ambiguous")) {
+    return "似た要素はありますが、同じものか確信が持てません。";
+  }
+  return "要素が見つかりません。消えたか、まだ開いていないメニューの中にあります。";
+}
+
 /** 例: 「下書き・不具合・2か所」。一部しか見つからないときは、それも伝える */
 function summarize({ annotation, spots }: Bubble): string {
-  const missing = spots.filter(({ element }) => !element).length;
+  const missing = spots.filter(isMissing).length;
   const places = spots.length > 1 ? `・${spots.length}か所` : "";
   const note = spots.length > 1 && missing > 0 ? `（${missing}か所は見つかりません）` : "";
   return `下書き・${KIND_LABELS[annotation.kind]}${places}${note}`;
+}
+
+function tagsOf({ annotation, spots }: Bubble): string[] {
+  const changed = spots.some(({ changes }) => changes.length > 0);
+  const gap = widthGapOf(annotation);
+  return [...(changed ? ["変更あり"] : []), ...(gap ? [gap] : [])];
+}
+
+function widthGapOf({ viewport }: Annotation): string | null {
+  return describeWidthGap(viewport.width, innerWidth);
+}
+
+/** 例: 「1番: 文字、大きさ」 */
+function describeChanges({ spots }: Bubble): string | null {
+  const lines = spots.flatMap(({ changes }, i) => {
+    if (changes.length === 0) return [];
+    const names = changes.map((change) => CHANGE_LABELS[change]).join("、");
+    return [spots.length > 1 ? `${i + 1}番: ${names}` : names];
+  });
+  return lines.join("\n") || null;
 }
 
 function drawLine(from: Point, to: Point): SVGLineElement {
@@ -213,20 +304,4 @@ function drawLine(from: Point, to: Point): SVGLineElement {
   const ends = { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
   for (const [name, value] of Object.entries(ends)) line.setAttribute(name, String(value));
   return line;
-}
-
-/** 印を出す点。隠れている要素や、スクロールで見えない場所のときは null */
-function visiblePoint(element: Element, target: Target): Point | null {
-  if (!element.isConnected || !element.checkVisibility({ visibilityProperty: true })) return null;
-  const rect = element.getBoundingClientRect();
-  if (rect.width === 0 || rect.height === 0) return null;
-  const point = clampToBox(rect, toPoint(referenceBox(element), target.offset));
-  if (point.x < 0 || point.y < 0 || point.x > innerWidth || point.y > innerHeight) return null;
-
-  for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
-    if (getComputedStyle(node).overflow === "visible") continue;
-    const box = node.getBoundingClientRect();
-    if (point.x < box.left || point.x > box.right || point.y < box.top || point.y > box.bottom) return null;
-  }
-  return point;
 }

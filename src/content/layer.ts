@@ -1,33 +1,80 @@
+import { HOST_TAG } from "../core/host";
 import { h } from "../ui/dom";
 import { STYLES } from "./styles";
 
 declare const __SHADOW_MODE__: ShadowRootMode;
 
-const TAG = "bugbark-root";
+/** ページ側の「外側を押したら閉じる」処理などに、吹き出しの操作を伝えない */
+const PRIVATE_EVENTS = [
+  ...["keydown", "keyup", "keypress", "input", "paste", "copy", "cut"],
+  ...["pointerdown", "pointerup", "mousedown", "mouseup", "click", "touchstart", "focusin"],
+];
 
 /** 吹き出しを描く層。ページの見た目と干渉しないよう Shadow DOM に入れる */
 export class Layer {
-  readonly host = document.createElement(TAG);
+  readonly host = document.createElement(HOST_TAG);
   readonly root = this.host.attachShadow({ mode: __SHADOW_MODE__ });
   private readonly hovered: Frame = createFrame();
   private selected: Frame[] = [];
+  private notice: HTMLElement | null = null;
+  /** 開いている順に並べた、ページを覆うポップアップ */
+  private dialogs: Element[] = [];
 
   constructor() {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(STYLES);
     this.root.adoptedStyleSheets = [sheet];
     this.root.append(this.hovered.node);
-    // コメントを書いているときに、ページ側のショートカットが動かないようにする
-    for (const type of ["keydown", "keyup", "keypress", "input", "paste", "copy", "cut"]) {
+    for (const type of PRIVATE_EVENTS) {
       this.root.addEventListener(type, (event) => event.stopPropagation());
     }
-    for (const old of document.querySelectorAll(TAG)) old.remove();
+    for (const old of document.querySelectorAll(HOST_TAG)) old.remove();
+    // ページのポップアップと同じ「最前面」に描く
+    this.host.popover = "manual";
     this.attach();
   }
 
-  /** ページの作り直しで層ごと消されたときに戻す */
+  /**
+   * 層をあるべき場所に置く。ページの作り直しで消されたときは戻す。
+   * ページを覆う <dialog> が開いている間は、その外側を操作できないので、中に移す。
+   */
   attach(): void {
-    if (!this.host.isConnected) document.documentElement.append(this.host);
+    const open = [...document.querySelectorAll("dialog:modal")];
+    this.dialogs = [
+      ...this.dialogs.filter((dialog) => open.includes(dialog)),
+      ...open.filter((dialog) => !this.dialogs.includes(dialog)),
+    ];
+    const parent = this.dialogs.at(-1) ?? document.documentElement;
+    if (this.host.parentElement !== parent) {
+      this.keepFocus(() => {
+        parent.append(this.host);
+        this.host.showPopover();
+      });
+    } else if (!this.host.matches(":popover-open")) this.host.showPopover();
+  }
+
+  /** ページのポップアップが開いたあとに、その上へ出し直す */
+  raise(): void {
+    this.attach();
+    this.keepFocus(() => {
+      this.host.hidePopover();
+      this.host.showPopover();
+    });
+  }
+
+  /** 画面の上に、短い知らせを出す */
+  notify(text: string): void {
+    this.notice?.remove();
+    const notice = h("div", { className: "guide", role: "status" }, text);
+    this.notice = notice;
+    this.root.append(notice);
+    setTimeout(() => notice.remove(), 5000);
+  }
+
+  private keepFocus(change: () => void): void {
+    const active = this.root.activeElement;
+    change();
+    if (active instanceof HTMLElement) active.focus();
   }
 
   /** マウスの下にある要素を囲む */

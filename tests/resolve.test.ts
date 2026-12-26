@@ -8,7 +8,13 @@ import type { Target } from "../src/core/types";
 const hash = async (texts: string[]) => texts.map((text) => `hash(${text})`);
 const $ = (selector: string) => document.querySelector(selector)!;
 const pin = (element: Element) =>
-  describeTarget(element, { x: 0.5, y: 0.5 }, { width: 1, height: 1 }, hash);
+  describeTarget(
+    element,
+    { x: 0.5, y: 0.5 },
+    { width: 1, height: 1 },
+    { viewportWidth: 1000, os: "Windows" },
+    hash,
+  );
 const resolve = async (target: Target) => {
   const result = await resolveTarget(target, document, hash);
   return result.status === "found" ? result.element : result.status;
@@ -123,6 +129,15 @@ describe("要素を探す", () => {
     const target = await pin($("tr button"));
     document.body.innerHTML = `<table><tbody>${row("りんご")}${row("いちご")}${row("ぶどう")}</tbody></table>`;
     expect(await resolve(target)).toBe($("tr button"));
+  });
+
+  it("BugBark自身の要素が増えても、数に入れない", async () => {
+    document.body.innerHTML = `<dialog><p>説明</p><button>はい</button></dialog>`;
+    const target = await pin($("button"));
+    $("dialog").append(document.createElement("bugbark-root"));
+    $("button").textContent = "OK";
+    expect(await resolve(target)).toBe($("button"));
+    expect((await pin($("button"))).siblings.map(({ count }) => count)).toEqual(target.siblings.map(({ count }) => count));
   });
 
   it("要素がなければ notFound", async () => {

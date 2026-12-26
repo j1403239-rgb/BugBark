@@ -1,10 +1,11 @@
+import { HOST_TAG, siblingsOf } from "./host";
 import { buildSelectors } from "./selectors";
 import type { Hasher, Ratio, SiblingLevel, Size, Target } from "./types";
 
 /** 人が文字を入れる場所。ここの文字は、ハッシュにもしない */
 const EDITABLE =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]';
-const IGNORED = `${EDITABLE}, script, style, noscript, template`;
+const IGNORED = `${EDITABLE}, script, style, noscript, template, ${HOST_TAG}`;
 
 /** これより長い文字は「まとまり」とみなし、見出しか書き出しだけを比べる */
 const LONG_TEXT = 300;
@@ -51,14 +52,15 @@ export interface RawLevel {
 }
 
 export function readLevel(element: Element, depth: number): RawLevel {
-  const siblings = [...(element.parentElement?.children ?? [element])];
+  const siblings = siblingsOf(element);
+  const index = siblings.indexOf(element);
   return {
     depth,
-    index: siblings.indexOf(element),
+    index,
     count: siblings.length,
     self: readLabel(element),
-    prev: readLabel(element.previousElementSibling),
-    next: readLabel(element.nextElementSibling),
+    prev: readLabel(siblings[index - 1] ?? null),
+    next: readLabel(siblings[index + 1] ?? null),
   };
 }
 
@@ -72,7 +74,7 @@ function readLevels(element: Element): RawLevel[] {
   let hasNeighbors = false;
   let depth = 0;
   for (let node: Element | null = element; node && node !== body; node = node.parentElement, depth++) {
-    const siblings = [...(node.parentElement?.children ?? [])].filter((other) => other !== node);
+    const siblings = siblingsOf(node).filter((other) => other !== node);
     const hasTwin = siblings.some((other) => other.localName === node.localName);
     if (depth > 0 && hasNeighbors && !hasTwin && !isListItem(node)) continue;
     const level = readLevel(node, depth);
@@ -101,6 +103,7 @@ export async function describeTarget(
   element: Element,
   offset: Ratio,
   size: Size,
+  measured: Target["measured"],
   hash: Hasher,
 ): Promise<Target> {
   const selectors = buildSelectors(element);
@@ -119,6 +122,7 @@ export async function describeTarget(
     size,
     offset,
     image: naturalSize && { srcHash, naturalSize },
+    measured,
     siblings: levels.map(
       ({ depth, index, count }, i): SiblingLevel => ({
         depth,

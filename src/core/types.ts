@@ -53,6 +53,8 @@ export interface Target {
   offset: Ratio;
   image: ImageInfo | null;
   siblings: SiblingLevel[];
+  /** size を測ったときの画面。大きさの変化は、同じ条件のときだけ比べる */
+  measured: { viewportWidth: number; os: string | null };
 }
 
 export interface AnnotationInput {
@@ -62,10 +64,15 @@ export interface AnnotationInput {
   expected?: string;
 }
 
-export interface AnnotationContext {
-  page: PageRef;
+export interface Environment {
   viewport: Size;
   browser: string;
+  /** 記録していなかったころの下書きでは null */
+  os: string | null;
+}
+
+export interface AnnotationContext extends Environment {
+  page: PageRef;
   /** 選んだ順。まとめて指摘するときは2つ以上になる */
   targets: Target[];
 }

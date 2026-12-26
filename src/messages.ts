@@ -3,6 +3,7 @@ import type {
   AnnotationContext,
   AnnotationInput,
   DraftFile,
+  Environment,
   PageKeys,
   PageRef,
   Target,
@@ -21,7 +22,7 @@ export interface Requests {
   listDrafts: { args: { page: PageRef }; result: DraftFile };
   createDraft: { args: { input: AnnotationInput; context: AnnotationContext }; result: Annotation };
   updateDraft: {
-    args: { id: string; input: AnnotationInput; targets: Target[] };
+    args: { id: string; input: AnnotationInput; targets: Target[]; environment?: Environment };
     result: Annotation;
   };
   deleteDraft: { args: { id: string }; result: null };

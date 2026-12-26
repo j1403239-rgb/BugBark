@@ -3,6 +3,7 @@ import type {
   Annotation,
   AnnotationContext,
   AnnotationInput,
+  Environment,
   Kind,
   PageKeys,
   Size,
@@ -24,11 +25,14 @@ export function findInputProblem(input: Partial<AnnotationInput>): string | null
   return null;
 }
 
-/** 1つの指摘に要素を1つしか付けられなかったころの下書きを、今の形に直す */
-export function upgradeAnnotation(stored: Annotation | (Annotation & { target: Target })): Annotation {
-  if (!("target" in stored)) return stored;
+/** 前の版で保存した下書きを、今の形に直す */
+export function upgradeAnnotation(stored: Annotation & { target?: Target }): Annotation {
+  // 1つの指摘に要素を1つしか付けられなかったころは target だった
   const { target, ...rest } = stored;
-  return { ...rest, targets: rest.targets ?? [target] };
+  const os = rest.os ?? null;
+  const measured = { viewportWidth: rest.viewport.width, os };
+  const targets = rest.targets ?? (target ? [target] : []);
+  return { ...rest, os, targets: targets.map((item) => ({ ...item, measured: item.measured ?? measured })) };
 }
 
 /** 「操作手順」と「期待する動き」は、不具合のときだけ残す（F-03） */
@@ -58,8 +62,7 @@ export function createAnnotation(
     // 画面側の作り間違いで余分なものが混ざっても残らないよう、保存する直前にも絞り込む
     page: toPageRef(toCleanLink(context.page), meta.pageKeys),
     branch: meta.branch,
-    viewport: pickSize(context.viewport),
-    browser: context.browser,
+    ...pickEnvironment(context),
     targets: pickTargets(context.targets),
   };
 }
@@ -69,9 +72,21 @@ export function updateAnnotation(
   input: AnnotationInput,
   targets: Target[],
   now: string,
+  /** すべての要素を選び直したときだけ渡す */
+  environment?: Environment,
 ): Annotation {
   const { steps: _steps, expected: _expected, ...rest } = current;
-  return { ...rest, ...cleanInput(input), targets: pickTargets(targets), updatedAt: now };
+  return {
+    ...rest,
+    ...(environment && pickEnvironment(environment)),
+    ...cleanInput(input),
+    targets: pickTargets(targets),
+    updatedAt: now,
+  };
+}
+
+function pickEnvironment({ viewport, browser, os }: Environment): Environment {
+  return { viewport: pickSize(viewport), browser, os };
 }
 
 function pickSize(size: Size): Size {
@@ -93,6 +108,10 @@ function pickTarget(target: Target): Target {
     image: target.image && {
       srcHash: target.image.srcHash,
       naturalSize: pickSize(target.image.naturalSize),
+    },
+    measured: {
+      viewportWidth: Math.round(target.measured.viewportWidth),
+      os: target.measured.os,
     },
     siblings: target.siblings.map(({ depth, index, count, selfHash, prevHash, nextHash }) => ({
       depth,

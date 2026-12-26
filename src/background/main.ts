@@ -47,7 +47,7 @@ async function handle(message: RequestMessage): Promise<unknown> {
     case "createDraft":
       return createDraft(message.input, message.context, await getConfig());
     case "updateDraft":
-      return updateDraft(message.id, message.input, message.targets);
+      return updateDraft(message.id, message.input, message.targets, message.environment);
     case "deleteDraft":
       return deleteDraft(message.id);
     case "exportBackup":

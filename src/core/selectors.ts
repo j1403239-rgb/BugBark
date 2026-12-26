@@ -1,3 +1,5 @@
+import { siblingsOf } from "./host";
+
 /** 開発者が付けた目印。作り直しても変わりにくい */
 const TEST_ATTRIBUTES = ["data-testid", "data-test-id", "data-test", "data-cy", "data-qa"];
 
@@ -34,7 +36,7 @@ export function findAnchor(element: Element): { element: Element; selector: stri
 }
 
 function step(element: Element): string {
-  const siblings = [...(element.parentElement?.children ?? [])];
+  const siblings = siblingsOf(element);
   if (!/^[a-z][a-z0-9-]*$/.test(element.localName)) {
     return `*:nth-child(${siblings.indexOf(element) + 1})`;
   }

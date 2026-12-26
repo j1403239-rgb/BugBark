@@ -1,15 +1,16 @@
 import { isConnected, send } from "../client";
-import { describeTarget } from "../core/fingerprint";
+import { HOST_TAG } from "../core/host";
 import { isSamePage, toPageRef } from "../core/page";
-import { type Point, referenceBox, toRatio } from "../core/position";
+import type { Point } from "../core/position";
 import type { AnnotationInput, PageRef, Target } from "../core/types";
 import { START_PICKING } from "../messages";
-import { hash } from "./api";
-import { browserName } from "./browser";
+import type { Located } from "./actions";
+import { currentEnvironment } from "./browser";
 import { Bubbles } from "./bubbles";
 import { Form } from "./form";
 import { Layer } from "./layer";
 import { Picker } from "./picker";
+import type { Selection } from "./selection";
 
 const RESOLVE_INTERVAL = 400;
 const WATCH_INTERVAL = 500;
@@ -47,8 +48,14 @@ async function setup(): Promise<() => void> {
   const picker = new Picker(layer);
   const form = new Form(layer);
   let addTarget: (() => void) | null = null;
+  /** 書きかけを、知らないうちに捨てない */
+  const isWriting = () => {
+    if (form.isOpen) layer.notify("入力中の指摘を、先に保存するか「やめる」を押してください。");
+    return form.isOpen;
+  };
   const bubbles = new Bubbles(layer, session.me, {
-    onEdit: (annotation, elements, at) =>
+    onEdit: ({ annotation, elements }, at) => {
+      if (isWriting()) return;
       openForm({
         at,
         page: annotation.page,
@@ -58,10 +65,14 @@ async function setup(): Promise<() => void> {
           element: elements[i] ?? null,
         })),
         save: (input, targets) => send("updateDraft", { id: annotation.id, input, targets }),
-      }),
+      });
+    },
     onDelete: async (annotation) => {
       await send("deleteDraft", { id: annotation.id });
       await load();
+    },
+    onRepaste: (located) => {
+      if (!isWriting()) repaste(located);
     },
   });
 
@@ -80,21 +91,57 @@ async function setup(): Promise<() => void> {
     bubbles.closeDetail();
     picker.start({
       guide: "指摘したい場所をクリックしてください（Escでやめる）",
-      onPick: (element, x, y) => {
-        // 入力中にページが変わってもよいように、選んだ瞬間の状態を記録する
-        const context = {
-          page: currentPage(),
-          viewport: { width: innerWidth, height: innerHeight },
-          browser: browserName(navigator.userAgent),
-        };
+      onPick: (selection, x, y) => {
+        // 入力中にページが変わってもよいように、選んだときの状態を記録する
+        const context = { page: currentPage(), ...currentEnvironment() };
         openForm({
           at: { x, y },
           page: context.page,
-          selected: [select(element, x, y)],
+          selected: [selection],
           save: (input, targets) => send("createDraft", { input, context: { ...context, targets } }),
         });
       },
     });
+  }
+
+  /** 見つからない要素だけを、1つずつ選び直す。全部選び終えるまで保存しない */
+  function repaste({ annotation, elements, missing }: Located): void {
+    const replaced = new Map<number, Selection>();
+    const outline = () =>
+      layer.outline(elements.map((element, i) => (missing.includes(i) ? null : element) ?? replaced.get(i)?.element ?? null));
+    const save = async () => {
+      if (!isSamePage(currentPage(), annotation.page)) {
+        throw new Error("別のページに移ったため、貼り直しをやめました。");
+      }
+      const targets = await Promise.all(
+        annotation.targets.map((target, i) => replaced.get(i)?.target ?? target),
+      );
+      const environment = replaced.size === targets.length ? currentEnvironment() : undefined;
+      await send("updateDraft", { id: annotation.id, input: annotation, targets, environment });
+      await load();
+    };
+    const next = () => {
+      outline();
+      const index = missing[replaced.size];
+      if (index === undefined) {
+        layer.outline([]);
+        save().catch((error: unknown) =>
+          layer.notify(error instanceof Error ? error.message : "貼り直せませんでした。"),
+        );
+        return;
+      }
+      const which = elements.length > 1 ? `${index + 1}番の要素の` : "";
+      picker.start({
+        guide: `${which}新しい場所をクリックしてください（Escでやめる）`,
+        onPick: (selection) => {
+          replaced.set(index, selection);
+          next();
+        },
+        onCancel: () => layer.outline([]),
+      });
+    };
+    bubbles.closeDetail();
+    next();
   }
 
   function openForm({ at, page: formPage, initial, selected, save }: FormSession): void {
@@ -119,10 +166,10 @@ async function setup(): Promise<() => void> {
       form.hide();
       picker.start({
         guide: "一緒に指摘したい場所をクリックしてください（Escで入力に戻る）",
-        onPick: (element, x, y) => {
+        onPick: (selection, x, y) => {
           form.reveal({ x, y });
           if (!canAdd()) return;
-          selected.push(select(element, x, y));
+          selected.push(selection);
           refresh();
         },
         onCancel: () => form.reveal(),
@@ -149,7 +196,11 @@ async function setup(): Promise<() => void> {
       bubbles.reposition();
       layer.updateOutline();
     },
-    onChange: () => bubbles.resolve(),
+    onChange: () => {
+      layer.attach();
+      return bubbles.resolve();
+    },
+    onPopup: () => layer.raise(),
     onTick: async () => {
       layer.attach();
       const next = currentPage();
@@ -164,12 +215,6 @@ async function setup(): Promise<() => void> {
   return pick;
 }
 
-/** 選んだ要素と、その手がかり（計算が終わるのを待たずに入力を始められるようにする） */
-interface Selection {
-  target: Promise<Target>;
-  element: Element | null;
-}
-
 interface FormSession {
   at: Point;
   page: PageRef;
@@ -178,17 +223,10 @@ interface FormSession {
   save: (input: AnnotationInput, targets: Target[]) => Promise<unknown>;
 }
 
-function select(element: Element, x: number, y: number): Selection {
-  const { width, height } = element.getBoundingClientRect();
-  const offset = toRatio(referenceBox(element), { x, y });
-  const target = describeTarget(element, offset, { width, height }, hash);
-  target.catch(() => {});
-  return { target, element };
-}
-
 /** スクロール、中身の変化、読み込みを伴わないページの切り替えを見張る */
 function watchPage(handlers: {
   onMove: () => void;
+  onPopup: () => void;
   onChange: () => Promise<void>;
   onTick: () => Promise<void>;
 }): void {
@@ -212,7 +250,17 @@ function watchPage(handlers: {
   };
 
   window.addEventListener("scroll", move, { capture: true, passive: true });
-  window.addEventListener("resize", move);
+  window.addEventListener("resize", change);
+  document.fonts.addEventListener("loadingdone", change);
+  document.addEventListener(
+    "toggle",
+    (event) => {
+      if (event.target instanceof Element && event.target.localName === HOST_TAG) return;
+      if ((event as ToggleEvent).newState === "open") handlers.onPopup();
+      change();
+    },
+    { capture: true },
+  );
   window.addEventListener("load", change, { capture: true });
   const observer = new MutationObserver(change);
   observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });

@@ -12,11 +12,13 @@ const target: Target = {
   offset: { x: 0.5, y: 0.5 },
   image: null,
   siblings: [],
+  measured: { viewportWidth: 1440, os: "Windows" },
 };
 const context: AnnotationContext = {
   page: { origin: "https://a.example", path: "/item", query: "id=1&token=abc", hashPath: null },
   viewport: { width: 1440, height: 900 },
   browser: "Chrome 140",
+  os: "Windows",
   targets: [target],
 };
 const meta = { id: "x", now: "2026-12-27T00:00:00Z", branch: "main", pageKeys: { query: ["id"], hashRoute: true } };
@@ -72,11 +74,21 @@ describe("複数の要素への指摘", () => {
     expect(() => createAnnotation({ kind: "bug", comment: "a" }, { ...context, targets: [] }, meta)).toThrow("要素");
   });
 
-  it("要素が1つだけだったころの下書きを引き継ぐ", () => {
-    const { targets: _targets, ...rest } = createAnnotation({ kind: "bug", comment: "a" }, context, meta);
-    const upgraded = upgradeAnnotation({ ...rest, target } as never);
-    expect(upgraded).toEqual({ ...rest, targets: [target] });
+  it("前の版の下書きを引き継ぐ", () => {
+    const { targets: _targets, os: _os, ...rest } = createAnnotation({ kind: "bug", comment: "a" }, context, meta);
+    const { measured: _measured, ...oldTarget } = target;
+    const measured = { viewportWidth: 1440, os: null };
+    const upgraded = { ...rest, os: null, targets: [{ ...oldTarget, measured }] };
+    expect(upgradeAnnotation({ ...rest, target: oldTarget } as never)).toEqual(upgraded);
+    expect(upgradeAnnotation({ ...rest, targets: [oldTarget] } as never)).toEqual(upgraded);
     expect(upgradeAnnotation(upgraded)).toEqual(upgraded);
+  });
+
+  it("全部の要素を選び直したときだけ、画面の情報も新しくする", () => {
+    const one = createAnnotation({ kind: "bug", comment: "a" }, context, meta);
+    const mac = { viewport: { width: 390, height: 800 }, browser: "Chrome 141", os: "macOS" };
+    expect(updateAnnotation(one, one, [other], meta.now, mac)).toMatchObject(mac);
+    expect(updateAnnotation(one, one, [target, other], meta.now)).toMatchObject({ os: "Windows" });
   });
 });
 

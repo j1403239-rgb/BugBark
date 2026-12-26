@@ -7,6 +7,7 @@ import type {
   AnnotationInput,
   Config,
   DraftFile,
+  Environment,
   PageRef,
   Target,
 } from "../core/types";
@@ -72,11 +73,12 @@ export function updateDraft(
   id: string,
   input: AnnotationInput,
   targets: Target[],
+  environment?: Environment,
 ): Promise<Annotation> {
   return change((file) => {
     const index = indexOfMine(file, id);
     const now = new Date().toISOString();
-    const updated = updateAnnotation(file.annotations[index]!, input, targets, now);
+    const updated = updateAnnotation(file.annotations[index]!, input, targets, now, environment);
     file.annotations[index] = updated;
     return updated;
   });

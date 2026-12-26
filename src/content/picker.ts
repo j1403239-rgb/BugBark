@@ -1,14 +1,15 @@
 import { h } from "../ui/dom";
 import type { Layer } from "./layer";
+import { type Selection, select } from "./selection";
 
-/** 指摘する要素を選ぶ。透明な幕で受けるので、押せないボタンも選べ、ページのボタンは動かない */
 interface PickOptions {
   guide: string;
-  onPick: (element: Element, x: number, y: number) => void;
+  onPick: (selection: Selection, x: number, y: number) => void;
   /** 選ばずに終わったとき */
   onCancel?: () => void;
 }
 
+/** 指摘する要素を選ぶ。透明な幕で受けるので、押せないボタンも選べ、ページのボタンは動かない */
 export class Picker {
   private stopCurrent: (() => void) | null = null;
 
@@ -22,16 +23,21 @@ export class Picker {
     this.stop();
     const curtain = h("div", { className: "curtain" });
     const guide = h("div", { className: "guide" }, text);
+    let picked: Selection | null = null;
 
     const onMove = (event: PointerEvent) =>
       this.layer.hover(this.elementAt(event.clientX, event.clientY));
+    // ページのポップアップは、外側を押し終えると閉じることがある。閉じる前の、押した瞬間に記録する
+    const onDown = (event: PointerEvent) => {
+      const { clientX: x, clientY: y } = event;
+      const element = event.button === 0 ? this.elementAt(x, y) : null;
+      picked = element && select(element, x, y);
+    };
     const onClick = (event: MouseEvent) => {
       event.preventDefault();
-      event.stopPropagation();
-      const element = this.elementAt(event.clientX, event.clientY);
-      if (!element) return this.stop();
+      if (!picked) return;
       finish();
-      onPick(element, event.clientX, event.clientY);
+      onPick(picked, event.clientX, event.clientY);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -49,6 +55,7 @@ export class Picker {
     };
 
     curtain.addEventListener("pointermove", onMove);
+    curtain.addEventListener("pointerdown", onDown);
     curtain.addEventListener("click", onClick);
     window.addEventListener("keydown", onKey, true);
     this.layer.root.append(curtain, guide);
