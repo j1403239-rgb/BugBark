@@ -84,6 +84,7 @@ export interface DraftFile {
 }
 
 export interface Config {
+  product: string;
   defaultBranch: string;
   pageKeys: PageKeys;
 }

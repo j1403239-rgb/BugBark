@@ -1,9 +1,10 @@
+import { isConnected, send } from "../client";
 import { describeTarget } from "../core/fingerprint";
 import { isSamePage, toPageRef } from "../core/page";
 import { type Point, referenceBox, toRatio } from "../core/position";
 import type { AnnotationInput, PageRef, Target } from "../core/types";
 import { START_PICKING } from "../messages";
-import { hash, isConnected, send } from "./api";
+import { hash } from "./api";
 import { browserName } from "./browser";
 import { Bubbles } from "./bubbles";
 import { Form } from "./form";

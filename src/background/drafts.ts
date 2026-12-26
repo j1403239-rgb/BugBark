@@ -13,10 +13,10 @@ import type {
 
 const KEY = "drafts";
 
-/** 段階3でGitHubのユーザー名に置き換えるまでの仮の名前 */
+/** 段階3で、参加するときに入れた名前に置き換えるまでの仮の名前 */
 export const LOCAL_USER = "local-user";
 
-async function read(): Promise<DraftFile> {
+export async function readDrafts(): Promise<DraftFile> {
   const file = (await chrome.storage.local.get(KEY))[KEY] as DraftFile | undefined;
   if (!file) return { schemaVersion: 1, author: LOCAL_USER, annotations: [] };
   return { ...file, annotations: file.annotations.map(upgradeAnnotation) };
@@ -27,7 +27,7 @@ let queue: Promise<unknown> = Promise.resolve();
 /** 複数のタブから同時に保存しても上書きし合わないよう、1つずつ順に行う */
 function change<T>(edit: (file: DraftFile) => T): Promise<T> {
   const run = queue.then(async () => {
-    const file = await read();
+    const file = await readDrafts();
     const result = edit(file);
     await chrome.storage.local.set({ [KEY]: file });
     return result;
@@ -44,7 +44,7 @@ function indexOfMine(file: DraftFile, id: string): number {
 }
 
 export async function listDrafts(page: PageRef): Promise<DraftFile> {
-  const file = await read();
+  const file = await readDrafts();
   return {
     ...file,
     annotations: file.annotations.filter((annotation) => isSamePage(annotation.page, page)),

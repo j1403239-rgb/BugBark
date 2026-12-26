@@ -1,15 +1,16 @@
+import { backupFileName, buildBackup, serializeBackup } from "../core/backup";
 import { parseConfig } from "../core/config";
 import type { Config } from "../core/types";
 import type { Reply, RequestMessage } from "../messages";
-import { createDraft, deleteDraft, listDrafts, LOCAL_USER, updateDraft } from "./drafts";
+import { createDraft, deleteDraft, listDrafts, LOCAL_USER, readDrafts, updateDraft } from "./drafts";
 import { startOnOpenTabs, syncSites } from "./sites";
 
-// ページ側の処理から保存領域を直接読めないようにする（段階3でトークンも置くため）
+// ページ側の処理から保存領域を直接読めないようにする（段階3で、招待コードから作る鍵も置くため）
 const storageLocked = chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
 let config: Promise<Config> | undefined;
 
-/** 段階3で指摘用リポジトリの config.json に置き換える */
+/** 段階3で、中継が持つ config.json に置き換える */
 function getConfig(): Promise<Config> {
   config ??= fetch(chrome.runtime.getURL("config.json"))
     .then((response) => response.json())
@@ -21,6 +22,17 @@ async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0"));
   return `sha256:${hex.join("")}`;
+}
+
+/** 段階3からは、共有済みの指摘を全員分書き出す */
+async function exportBackup() {
+  const { product } = await getConfig();
+  const backup = buildBackup(await readDrafts(), product);
+  return {
+    fileName: backupFileName(product),
+    count: backup.annotations.length,
+    text: serializeBackup(backup),
+  };
 }
 
 async function handle(message: RequestMessage): Promise<unknown> {
@@ -38,6 +50,8 @@ async function handle(message: RequestMessage): Promise<unknown> {
       return updateDraft(message.id, message.input, message.targets);
     case "deleteDraft":
       return deleteDraft(message.id);
+    case "exportBackup":
+      return exportBackup();
   }
 }
 

@@ -5,6 +5,7 @@ export function parseConfig(raw: unknown): Config {
   const root = isRecord(raw) ? raw : {};
   const keys = isRecord(root.pageKeys) ? root.pageKeys : {};
   return {
+    product: typeof root.product === "string" ? root.product : "",
     defaultBranch:
       typeof root.defaultBranch === "string" && root.defaultBranch ? root.defaultBranch : "main",
     pageKeys: {

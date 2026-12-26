@@ -18,4 +18,16 @@ button {
   font: inherit;
   cursor: pointer;
 }
+footer {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #d0d7de;
+}
+footer button {
+  border: 1px solid #d0d7de;
+  background: #f6f8fa;
+  color: #1f2328;
+}
+footer p { margin: 8px 0 0; font-size: 12px; }
+footer p:empty { display: none; }
 button:focus-visible { outline: 2px solid #1f2328; outline-offset: 2px; }

@@ -91,6 +91,6 @@ describe("本人かどうか", () => {
 describe("設定ファイル", () => {
   it("書き間違いは、何も残さない設定として扱う", () => {
     expect(parseConfig({ pageKeys: { query: "id", hashRoute: "yes" } }).pageKeys).toEqual({ query: [], hashRoute: false });
-    expect(parseConfig(null)).toEqual({ defaultBranch: "main", pageKeys: { query: [], hashRoute: false } });
+    expect(parseConfig(null)).toEqual({ product: "", defaultBranch: "main", pageKeys: { query: [], hashRoute: false } });
   });
 });

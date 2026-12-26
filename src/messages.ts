@@ -25,6 +25,7 @@ export interface Requests {
     result: Annotation;
   };
   deleteDraft: { args: { id: string }; result: null };
+  exportBackup: { args: object; result: { fileName: string; count: number; text: string } };
 }
 
 export type RequestType = keyof Requests;

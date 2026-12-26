@@ -1,3 +1,4 @@
+import { send } from "../client";
 import { START_PICKING } from "../messages";
 import { h } from "../ui/dom";
 
@@ -47,5 +48,24 @@ async function render(): Promise<void> {
     },
   });
 }
+
+const result = document.querySelector("#export-result")!;
+
+async function downloadBackup(): Promise<void> {
+  const { fileName, count, text } = await send("exportBackup", {});
+  if (count === 0) {
+    result.textContent = "まだ指摘がありません。";
+    return;
+  }
+  const href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  h("a", { href, download: fileName }).click();
+  result.textContent = `${count}件を ${fileName} に書き出しました。`;
+}
+
+document.querySelector("#export")!.addEventListener("click", () => {
+  downloadBackup().catch((error: unknown) => {
+    result.textContent = error instanceof Error ? error.message : "書き出せませんでした。";
+  });
+});
 
 render().catch(() => show("画面を開けませんでした。もう一度押してください。"));

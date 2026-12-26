@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "relay:check": "node relay/check.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.10",
