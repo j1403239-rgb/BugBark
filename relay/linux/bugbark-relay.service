@@ -1,0 +1,27 @@
+[Unit]
+Description=BugBark relay
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/opt/bugbark-relay/node /opt/bugbark-relay/relay.cjs
+Restart=always
+RestartSec=3
+
+# 専用の利用者として動かし、保存場所（/var/lib/bugbark-relay）以外には書き込めないようにする
+DynamicUser=yes
+StateDirectory=bugbark-relay
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

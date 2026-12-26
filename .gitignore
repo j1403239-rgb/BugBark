@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-relay/
+/relay-data/
 # 製品のURLなどを書くため、公開リポジトリには入れない
 /config.json
 .env*

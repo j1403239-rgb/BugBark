@@ -2,7 +2,7 @@ import { describeTarget } from "../core/fingerprint";
 import { referenceBox, toRatio } from "../core/position";
 import type { Target } from "../core/types";
 import { hash } from "./api";
-import { currentEnvironment } from "./browser";
+import { currentEnvironment } from "../core/browser";
 
 /** 選んだ要素と、その手がかり（計算が終わるのを待たずに入力を始められるようにする） */
 export interface Selection {

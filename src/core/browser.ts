@@ -1,4 +1,4 @@
-import type { Environment } from "../core/types";
+import type { Environment } from "./types";
 
 /** 例: "Chrome 140" */
 export function browserName(userAgent: string): string {
@@ -21,4 +21,9 @@ export function currentEnvironment(): Environment {
     browser: browserName(navigator.userAgent),
     os: osName(navigator.userAgent),
   };
+}
+
+/** 管理画面で、どのPCかを見分けるための名前。例: "Windows / Chrome 140" */
+export function currentUserAgentLabel(): string {
+  return [osName(navigator.userAgent), browserName(navigator.userAgent)].filter(Boolean).join(" / ");
 }

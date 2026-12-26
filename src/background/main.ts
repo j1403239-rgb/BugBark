@@ -3,10 +3,13 @@ import { parseConfig } from "../core/config";
 import type { Config } from "../core/types";
 import type { Reply, RequestMessage } from "../messages";
 import { createDraft, deleteDraft, listDrafts, LOCAL_USER, readDrafts, updateDraft } from "./drafts";
+import { startRelayLink } from "./relay";
 import { startOnOpenTabs, syncSites } from "./sites";
 
 // ページ側の処理から保存領域を直接読めないようにする（段階3で、招待コードから作る鍵も置くため）
 const storageLocked = chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+
+startRelayLink(storageLocked);
 
 let config: Promise<Config> | undefined;
 

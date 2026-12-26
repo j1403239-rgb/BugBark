@@ -1,5 +1,7 @@
 import { send } from "../client";
+import { describeStatus } from "../core/relay-status";
 import { START_PICKING } from "../messages";
+import { openRelayPort } from "../relay-port";
 import { h } from "../ui/dom";
 
 const main = document.querySelector("main")!;
@@ -66,6 +68,11 @@ document.querySelector("#export")!.addEventListener("click", () => {
   downloadBackup().catch((error: unknown) => {
     result.textContent = error instanceof Error ? error.message : "書き出せませんでした。";
   });
+});
+
+document.querySelector("#settings")!.addEventListener("click", () => chrome.runtime.openOptionsPage());
+openRelayPort(({ status }) => {
+  document.querySelector("#relay")!.textContent = describeStatus(status);
 });
 
 render().catch(() => show("画面を開けませんでした。もう一度押してください。"));

@@ -5,10 +5,11 @@ import type { Point } from "../core/position";
 import { resolveTarget } from "../core/resolve";
 import type { Annotation, DraftFile, Resolution, Target } from "../core/types";
 import { describeWidthGap } from "../core/width";
+import { confirmButton } from "../ui/confirm";
 import { h } from "../ui/dom";
-import { deleteButton, type Handlers, type Located } from "./actions";
+import type { Handlers, Located } from "./actions";
 import { hash } from "./api";
-import { currentEnvironment } from "./browser";
+import { currentEnvironment } from "../core/browser";
 import { type Layer, placeNear } from "./layer";
 import { type MissingItem, MissingList } from "./missing";
 import { type Placement, placeTarget } from "./placement";
@@ -192,7 +193,7 @@ export class Bubbles {
         this.closeDetail();
         this.handlers.onEdit(toLocated(bubble), { x: left, y: top });
       });
-      actions.prepend(deleteButton(() => this.handlers.onDelete(annotation), problem), edit);
+      actions.prepend(confirmButton("消す", () => this.handlers.onDelete(annotation), problem), edit);
     }
 
     this.detail = { bubble, spot, card };

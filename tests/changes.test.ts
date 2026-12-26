@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { detectChanges } from "../src/core/changes";
 import { describeTarget } from "../src/core/fingerprint";

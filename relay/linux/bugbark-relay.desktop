@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=BugBark 中継
+Comment=接続の状況と、管理者用の招待コードを見る
+Exec=xdg-open http://localhost:47800/
+Icon=network-server
+Categories=Network;

@@ -5,7 +5,7 @@ import type { Point } from "../core/position";
 import type { AnnotationInput, PageRef, Target } from "../core/types";
 import { START_PICKING } from "../messages";
 import type { Located } from "./actions";
-import { currentEnvironment } from "./browser";
+import { currentEnvironment } from "../core/browser";
 import { Bubbles } from "./bubbles";
 import { Form } from "./form";
 import { Layer } from "./layer";

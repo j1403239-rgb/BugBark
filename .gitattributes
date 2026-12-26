@@ -1,0 +1,2 @@
+# LinuxのPCで動かすファイル。Windowsで取り出しても、改行を変えない
+relay/linux/* text eol=lf

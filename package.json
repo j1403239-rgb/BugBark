@@ -5,15 +5,19 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "relay:check": "node relay/check.mjs"
+    "build:relay": "node relay/package.mjs",
+    "relay": "node build.mjs --relay && node dist-relay/relay.cjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p relay",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.10",
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
     "jsdom": "^31.3.0",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
   }
 }

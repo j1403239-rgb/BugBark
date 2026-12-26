@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { describeTarget, readText } from "../src/core/fingerprint";
 import { resolveTarget } from "../src/core/resolve";

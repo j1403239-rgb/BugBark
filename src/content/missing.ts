@@ -1,7 +1,8 @@
 import { KIND_LABELS } from "../core/annotation";
 import { canModify } from "../core/permission";
+import { confirmButton } from "../ui/confirm";
 import { h } from "../ui/dom";
-import { deleteButton, type Handlers, type Located } from "./actions";
+import type { Handlers, Located } from "./actions";
 import type { Layer } from "./layer";
 
 export interface MissingItem extends Located {
@@ -73,7 +74,7 @@ export class MissingList {
         this.open(false);
         this.handlers.onEdit(item, { x: left, y: top });
       });
-      actions.append(deleteButton(() => this.handlers.onDelete(annotation), problem), edit, repaste);
+      actions.append(confirmButton("消す", () => this.handlers.onDelete(annotation), problem), edit, repaste);
     }
     return h(
       "li",
