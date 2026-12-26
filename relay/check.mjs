@@ -39,7 +39,7 @@ const PAGE = `<!doctype html>
 
 /** 仮想のネットワークは、ほかのPCからつながらないことが多いので後ろに回す */
 function addresses() {
-  const virtual = /vethernet|virtual|vmware|vbox|docker|wsl|loopback|tailscale|zerotier|tun|tap/i;
+  const virtual = /vethernet|virtual|vmware|vbox|docker|wsl|loopback|tailscale|zerotier|tun|tap|bridge|awdl|llw|vmnet|vmenet/i;
   return Object.entries(networkInterfaces())
     .flatMap(([name, list = []]) =>
       list
@@ -89,6 +89,14 @@ server.listen(PORT, "0.0.0.0", () => {
   if (process.env.WSL_DISTRO_NAME) {
     console.log("\n注意: WSLの中で動いています。ほかのPCからつながらないことが多いので、WindowsのPowerShellで起動してください。");
   }
+  console.log("\nページが開けないときは、次を確認してください。");
+  console.log("  ・開く側がMac: システム設定 > プライバシーとセキュリティ > ローカルネットワーク で、Chromeをオンにする");
+  if (process.platform === "darwin") {
+    console.log("  ・このMac: 「ネットワーク受信接続」の確認が出たら許可する（システム設定 > ネットワーク > ファイアウォール）");
+  } else if (process.platform === "win32") {
+    console.log("  ・このPC: ファイアウォールの確認が出たら、プライベートネットワークを許可する");
+  }
+  console.log("  ・両方が同じWi-Fiにつながっているか（来客用のWi-Fiでは、端末どうしの通信が止められていることがあります）");
   console.log(`\n${LIFETIME_MINUTES}分で自動的に終わります。やめるときは Ctrl+C を押してください。\n`);
 });
 
