@@ -1,0 +1,21 @@
+body {
+  width: 260px;
+  margin: 0;
+  padding: 14px;
+  font: 13px/1.6 system-ui, "Yu Gothic UI", Meiryo, sans-serif;
+  color: #1f2328;
+  background: #fff;
+}
+h1 { margin: 0 0 8px; font-size: 14px; }
+p { margin: 0 0 10px; overflow-wrap: anywhere; }
+button {
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: #92400e;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+button:focus-visible { outline: 2px solid #1f2328; outline-offset: 2px; }

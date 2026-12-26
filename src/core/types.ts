@@ -1,0 +1,94 @@
+/** bug: 不具合 / improve: 改善してほしい / good: 良い点 */
+export type Kind = "bug" | "improve" | "good";
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+/** 左上を0、右下を1とした割合 */
+export interface Ratio {
+  x: number;
+  y: number;
+}
+
+/** クリーンリンク。query と hashPath には、設定で残すと決めた部分だけが入る */
+export interface PageRef {
+  origin: string;
+  path: string;
+  query: string | null;
+  hashPath: string | null;
+}
+
+/** URLの「?」以降と「#」以降のうち、ページの区別のために残すもの */
+export interface PageKeys {
+  query: string[];
+  hashRoute: boolean;
+}
+
+/** 対象の要素、またはその祖先1つ分の「前後に何があるか」 */
+export interface SiblingLevel {
+  /** 0 が対象の要素、1 がその親 */
+  depth: number;
+  index: number;
+  count: number;
+  /** 兄弟の中に同じ文字のものがあるときは、見分けに使えないので null */
+  selfHash: string | null;
+  prevHash: string | null;
+  nextHash: string | null;
+}
+
+export interface ImageInfo {
+  srcHash: string | null;
+  naturalSize: Size;
+}
+
+export interface Target {
+  /** 確かな順。" > " を含むものは、並び順に頼った手がかり */
+  selectors: string[];
+  tag: string;
+  textHash: string | null;
+  size: Size;
+  /** 画像のときは、枠ではなく画像そのものの中の位置 */
+  offset: Ratio;
+  image: ImageInfo | null;
+  siblings: SiblingLevel[];
+}
+
+export interface AnnotationInput {
+  kind: Kind;
+  comment: string;
+  steps?: string;
+  expected?: string;
+}
+
+export interface AnnotationContext {
+  page: PageRef;
+  viewport: Size;
+  browser: string;
+  target: Target;
+}
+
+export interface Annotation extends AnnotationInput, AnnotationContext {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  branch: string;
+}
+
+export interface DraftFile {
+  schemaVersion: 1;
+  author: string;
+  annotations: Annotation[];
+}
+
+export interface Config {
+  defaultBranch: string;
+  pageKeys: PageKeys;
+}
+
+export type Resolution =
+  | { status: "found"; element: Element }
+  | { status: "notFound" | "ambiguous" };
+
+export type Hasher = (texts: string[]) => Promise<string[]>;
