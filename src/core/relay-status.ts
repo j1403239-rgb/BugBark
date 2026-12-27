@@ -1,4 +1,5 @@
 import type { MemberInfo, Overview } from "../sync/protocol";
+import type { Sharing } from "./board";
 
 /** このPCと中継の、今の関係 */
 export type RelayStatus =
@@ -10,6 +11,9 @@ export interface RelaySnapshot {
   status: RelayStatus;
   /** 管理者が接続中のときだけ届く */
   overview: Overview | null;
+  sharing: Sharing;
+  /** 共有できなかった理由 */
+  problem: string | null;
 }
 
 export function describeStatus(status: RelayStatus): string {

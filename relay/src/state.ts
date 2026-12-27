@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { COLORS } from "../../src/core/colors";
+import { parseConfig } from "../../src/core/config";
+import type { Annotation, Config } from "../../src/core/types";
 import { fromBase64, randomBytes, toBase64 } from "../../src/sync/bytes";
 import { encodeInvite, inviteId, newInviteSecret } from "../../src/sync/invite";
-import type { MemberInfo, Overview, Refusal, RelayPlace } from "../../src/sync/protocol";
+import type { MemberInfo, Overview, Refusal, RelayPlace, Team } from "../../src/sync/protocol";
 
 /** 使われないまま、この日数がたった招待コードは無効にする */
 export const INVITE_DAYS = 7;
@@ -10,6 +13,8 @@ const HISTORY_DAYS = 90;
 const DAY = 24 * 60 * 60 * 1000;
 
 interface Member extends MemberInfo {
+  /** 色の番号（F-05） */
+  color: number;
   /** 外した人も、過去の指摘に名前を出すために残す */
   removed: boolean;
 }
@@ -32,16 +37,57 @@ interface Invite {
   expiresAt: string;
 }
 
+export interface StoredAnnotation {
+  author: string;
+  /** 最後に変わったときの通し番号 */
+  rev: number;
+  /** 消した指摘は null。つながっていなかったPCに、消えたことを伝えるために番号だけ残す */
+  annotation: Annotation | null;
+}
+
 export interface RelayState {
   schemaVersion: 1;
+  /** 中継を作り直したことに、拡張機能が気づくための番号 */
+  id: string;
+  /** 指摘が変わるたびに増える通し番号 */
+  rev: number;
+  config: Config;
   members: Member[];
   devices: Device[];
   invites: Invite[];
+  annotations: Record<string, StoredAnnotation>;
 }
 
-export const emptyState = (): RelayState => ({ schemaVersion: 1, members: [], devices: [], invites: [] });
+/** 保存したデータを読む。前の版で作ったものには、足りない項目を補う */
+export function openState(stored: Partial<RelayState> = {}): RelayState {
+  const state: RelayState = {
+    schemaVersion: 1,
+    id: randomUUID(),
+    rev: 0,
+    config: parseConfig({}),
+    members: [],
+    devices: [],
+    invites: [],
+    annotations: {},
+    ...stored,
+  };
+  for (const member of state.members) member.color ??= freeColor(state.members);
+  return state;
+}
+
+/** 今いる人の間で、いちばん使われていない色 */
+function freeColor(members: Member[]): number {
+  const used = COLORS.map((_, color) => members.filter((member) => !member.removed && member.color === color).length);
+  return used.indexOf(Math.min(...used));
+}
 
 export const toInfo = ({ id, name, admin }: Member): MemberInfo => ({ id, name, admin });
+
+export const toTeam = ({ id, members, config }: RelayState): Team => ({
+  relayId: id,
+  members: members.map((member) => ({ id: member.id, name: member.name, color: member.color })),
+  config,
+});
 
 export function findMember(state: RelayState, id: string): Member {
   const member = state.members.find((item) => item.id === id && !item.removed);
@@ -56,7 +102,7 @@ export function addMember(state: RelayState, name: string, admin = false): Membe
   if (state.members.some((member) => !member.removed && member.name === trimmed)) {
     throw new Error(`「${trimmed}」さんは、すでにいます。PCを増やすときは「PCを追加」を使ってください。`);
   }
-  const member: Member = { id: randomUUID(), name: trimmed, admin, removed: false };
+  const member: Member = { id: randomUUID(), name: trimmed, admin, color: freeColor(state.members), removed: false };
   state.members.push(member);
   return member;
 }

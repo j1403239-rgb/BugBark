@@ -1,15 +1,19 @@
 import type { Box } from "../core/position";
-import type { Annotation, Point } from "../core/types";
+import type { Annotation, Point, Posted } from "../core/types";
 import type { Mark } from "./selection";
 
 /** 1件の指摘と、指した場所が今のページで見つかっているか */
-export interface Located {
-  author: string;
-  annotation: Annotation;
+export interface Located extends Posted {
   /** targets と同じ順。見つからないものは null */
   marks: (Mark | null)[];
   /** 印を出せない場所の番号（0から） */
   missing: number[];
+}
+
+/** 例: 「花子」。共有していないものは、名前の代わりに「下書き」と出す */
+export function describeSource({ stage, author }: Posted): string {
+  if (stage === "draft") return "下書き";
+  return stage === "waiting" ? `${author.name}（送信待ち）` : author.name;
 }
 
 export interface Handlers {

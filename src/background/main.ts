@@ -1,32 +1,27 @@
+import { createAnnotation, moveBalloon, nextTime, updateAnnotation } from "../core/annotation";
 import { backupFileName, buildBackup, serializeBackup } from "../core/backup";
+import { addDraft, type Board, findMine, isOthers, listFor, moveView, removeMine, replaceMine } from "../core/board";
 import { parseConfig } from "../core/config";
-import type { Config } from "../core/types";
+import type { Annotation, Config } from "../core/types";
 import type { Reply, RequestMessage } from "../messages";
-import {
-  createDraft,
-  deleteDraft,
-  listDrafts,
-  LOCAL_USER,
-  moveDraftBalloon,
-  readDrafts,
-  updateDraft,
-} from "./drafts";
+import { changeBoard, onBoardChange, readBoard } from "./board";
 import { startRelayLink } from "./relay";
-import { startOnOpenTabs, syncSites } from "./sites";
+import { notifyPages, startOnOpenTabs, syncSites } from "./sites";
 
-// ページ側の処理から保存領域を直接読めないようにする（段階3で、招待コードから作る鍵も置くため）
+// ページ側の処理から、中継の鍵やほかのページの指摘を直接読めないようにする
 const storageLocked = chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
 startRelayLink(storageLocked);
+onBoardChange(() => notifyPages().catch(console.error));
 
-let config: Promise<Config> | undefined;
+let packaged: Promise<Config> | undefined;
 
-/** 段階3で、中継が持つ config.json に置き換える */
-function getConfig(): Promise<Config> {
-  config ??= fetch(chrome.runtime.getURL("config.json"))
+/** 参加しているときは中継が配った設定を、参加するまでは拡張機能に入っている config.json を使う */
+async function configOf(board: Board): Promise<Config> {
+  packaged ??= fetch(chrome.runtime.getURL("config.json"))
     .then((response) => response.json())
     .then(parseConfig);
-  return config;
+  return board.team?.config ?? packaged;
 }
 
 async function sha256(text: string): Promise<string> {
@@ -35,42 +30,74 @@ async function sha256(text: string): Promise<string> {
   return `sha256:${hex.join("")}`;
 }
 
-/** 段階3からは、共有済みの指摘を全員分書き出す */
 async function exportBackup() {
-  const { product } = await getConfig();
-  const backup = buildBackup(await readDrafts(), product);
+  const board = await readBoard();
+  const config = await configOf(board);
+  const backup = buildBackup(board, config);
   return {
-    fileName: backupFileName(product),
+    fileName: backupFileName(config.product),
     count: backup.annotations.length,
     text: serializeBackup(backup),
   };
 }
 
-async function handle(message: RequestMessage): Promise<unknown> {
+/** 自分の指摘を直す。直した日時は、直す前の日時をもとに決める */
+async function editMine(id: string, edit: (current: Annotation, now: string) => Annotation): Promise<Annotation> {
+  const board = await changeBoard((current) => {
+    const mine = findMine(current, id);
+    return replaceMine(current, edit(mine, nextTime(mine.updatedAt, new Date())));
+  });
+  return findMine(board, id);
+}
+
+async function handle(message: RequestMessage, sender: chrome.runtime.MessageSender): Promise<unknown> {
   await storageLocked;
   switch (message.type) {
-    case "getSession":
-      return { me: LOCAL_USER, pageKeys: (await getConfig()).pageKeys };
+    case "getSession": {
+      const board = await readBoard();
+      return { joined: board.team !== null, config: await configOf(board) };
+    }
     case "hash":
       return Promise.all(message.texts.map(sha256));
-    case "listDrafts":
-      return listDrafts(message.page);
-    case "createDraft":
-      return createDraft(message.input, message.context, await getConfig());
-    case "updateDraft":
-      return updateDraft(message.id, message.input, message.targets, message.environment);
-    case "moveBalloon":
-      return moveDraftBalloon(message.id, message.balloon);
-    case "deleteDraft":
-      return deleteDraft(message.id);
+    case "listAnnotations": {
+      // 開いているサイト以外の指摘は、ページ側に渡さない
+      if (new URL(sender.url ?? "").origin !== message.page.origin) throw new Error("このページの指摘ではありません。");
+      const board = await readBoard();
+      return listFor(board, message.page, await configOf(board));
+    }
+    case "createDraft": {
+      const { defaultBranch, pageKeys } = await configOf(await readBoard());
+      const annotation = createAnnotation(message.input, message.context, {
+        id: crypto.randomUUID(),
+        now: new Date().toISOString(),
+        branch: defaultBranch,
+        pageKeys,
+      });
+      await changeBoard((board) => addDraft(board, annotation));
+      return annotation;
+    }
+    case "updateAnnotation": {
+      const { id, input, targets, environment } = message;
+      return editMine(id, (current, now) => updateAnnotation(current, input, targets, now, environment));
+    }
+    case "moveBalloon": {
+      const { id, balloon } = message;
+      if (isOthers(await readBoard(), id)) await changeBoard((board) => moveView(board, id, balloon));
+      else await editMine(id, (current, now) => moveBalloon(current, balloon, now));
+      return null;
+    }
+    case "deleteAnnotation":
+      await changeBoard((board) => removeMine(board, message.id));
+      return null;
     case "exportBackup":
+      if (!sender.url?.startsWith(chrome.runtime.getURL(""))) throw new Error("この画面からは書き出せません。");
       return exportBackup();
   }
 }
 
 chrome.runtime.onMessage.addListener((message: RequestMessage, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return false;
-  handle(message).then(
+  handle(message, sender).then(
     (value) => sendResponse({ ok: true, value } satisfies Reply),
     (error: unknown) =>
       sendResponse({

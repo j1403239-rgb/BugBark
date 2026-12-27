@@ -1,27 +1,70 @@
+import { EMPTY_BOARD, receiveChanges, receiveTeam, setHidden, settle, shareDrafts, summarize, toPost } from "../core/board";
 import { currentUserAgentLabel, osName } from "../core/browser";
 import { type RelaySnapshot, type RelayStatus, unreachableHelp } from "../core/relay-status";
 import { type PortMessage, type PortRequest, RELAY_PORT } from "../relay-port";
 import { fromBase64 } from "../sync/bytes";
 import { type Connection, connectRelay, RefusedError, UnreachableError } from "../sync/client";
 import { decodeInvite, inviteId } from "../sync/invite";
-import type { Credentials, Overview, RelayRequestType } from "../sync/protocol";
+import type { Changes, Credentials, MemberInfo, Overview, RelayRequestType, Team } from "../sync/protocol";
+import { changeBoard, onBoardChange, readBoard } from "./board";
 
 const KEY = "relay";
 const ALARM = "relay";
 const RETRY_DELAYS = [1000, 2000, 5000, 10_000, 30_000];
+const OUTDATED = "中継アプリが古いため、指摘を共有できません。中継のPCに、新しい中継アプリを入れてください。";
 
 let credentials: Credentials | null = null;
 let status: RelayStatus = { state: "none" };
 let overview: Overview | null = null;
+let sharing = summarize(EMPTY_BOARD);
+let problem: string | null = null;
 let connection: Connection | null = null;
 let connecting: Promise<void> | null = null;
 let failures = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 const ports = new Set<chrome.runtime.Port>();
 
+const snapshot = (): RelaySnapshot => ({ status, overview, sharing, problem });
+
 function publish(): void {
-  const snapshot: RelaySnapshot = { status, overview };
-  for (const port of ports) port.postMessage({ snapshot } satisfies PortMessage);
+  for (const port of ports) port.postMessage({ snapshot: snapshot() } satisfies PortMessage);
+}
+
+function saveTeam(team: Team | undefined, me: MemberInfo): void {
+  if (!team) problem = OUTDATED;
+  else if (problem === OUTDATED) problem = null;
+  if (team) changeBoard((board) => receiveTeam(board, { ...team, me })).catch(console.error);
+}
+
+const saveChanges = (changes: Changes) =>
+  changeBoard((board) => receiveChanges(board, changes)).catch(console.error);
+
+let sending: Promise<void> = Promise.resolve();
+
+/** 送信待ちの変更を中継に送る（F-10、F-11）。つながっていなければ残し、つながったときにまた送る */
+function sendWaiting(): Promise<void> {
+  sending = sending.then(async () => {
+    const { outbox, team } = await readBoard();
+    const current = connection;
+    if (!current || !team || Object.keys(outbox).length === 0) return;
+    const { rejected } = await current.request("post", toPost(outbox));
+    problem = rejected[0] ? `${rejected.length}件を共有できませんでした。${rejected[0].reason}` : null;
+    await changeBoard((board) => settle(board, outbox, rejected));
+  }).catch((error: unknown) => {
+    // 切れたときは、つなぎ直してから送る
+    if (error instanceof UnreachableError) return;
+    problem = error instanceof Error ? error.message : "共有できませんでした。";
+    publish();
+  });
+  return sending;
+}
+
+/** つながったら、抜けていた分を受け取り、送れていなかった分を送る */
+async function catchUp(opened: Connection): Promise<void> {
+  if (problem === OUTDATED) return;
+  const { relayId, rev } = (await readBoard()).shared;
+  await opened.request("sync", { relayId, rev });
+  await sendWaiting();
 }
 
 function setState(state: "connecting" | "online" | "offline"): void {
@@ -64,7 +107,12 @@ async function attempt(): Promise<void> {
           publish();
         } else if (message.push === "welcome") {
           const { member, place } = message;
+          saveTeam(message.team, member);
           store({ ...used, member, place }).then(() => connection && setState("online"), console.error);
+        } else if (message.push === "team") {
+          if (credentials) saveTeam(message.team, credentials.member);
+        } else if (message.push === "changes") {
+          saveChanges(message.changes);
         }
       },
       onClose: () => {
@@ -78,6 +126,9 @@ async function attempt(): Promise<void> {
     connection = opened;
     failures = 0;
     setState("online");
+    catchUp(opened).catch((error: unknown) => {
+      if (!(error instanceof UnreachableError)) console.error(error);
+    });
   } catch (error) {
     if (credentials?.deviceId !== used.deviceId) return;
     if (error instanceof RefusedError && error.refusal !== "busy") {
@@ -134,6 +185,15 @@ async function join(code: string): Promise<void> {
 
 async function handle(request: PortRequest): Promise<void> {
   if (request.type === "join") return join(request.code);
+  if (request.type === "setHidden") {
+    await changeBoard((board) => setHidden(board, request.personId, request.hidden));
+    return;
+  }
+  if (request.type === "share") {
+    if (problem === OUTDATED) throw new Error(OUTDATED);
+    await changeBoard(shareDrafts);
+    return sendWaiting();
+  }
   if (!connection) throw new Error("中継につながっていません。");
   await connection.request(request.request as RelayRequestType, request.args as never);
 }
@@ -141,10 +201,17 @@ async function handle(request: PortRequest): Promise<void> {
 export function startRelayLink(storageReady: Promise<void>): void {
   const ready = storageReady.then(async () => {
     credentials = ((await chrome.storage.local.get(KEY))[KEY] as Credentials | undefined) ?? null;
+    sharing = summarize(await readBoard());
     if (credentials) connect();
   });
+  onBoardChange((next, previous) => {
+    sharing = summarize(next);
+    publish();
+    if (next.outbox !== previous.outbox) sendWaiting();
+  });
   chrome.alarms.onAlarm.addListener(({ name }) => {
-    if (name === ALARM) ready.then(connect);
+    // 中継の側の都合で送れなかった分も、ここで送り直す
+    if (name === ALARM) ready.then(connect).then(sendWaiting);
   });
   // Chromeを開いた直後に、background を起こしてつなぐ
   chrome.runtime.onStartup.addListener(() => {});
@@ -168,6 +235,6 @@ export function startRelayLink(storageReady: Promise<void>): void {
             }),
         );
     });
-    ready.then(() => ports.has(port) && port.postMessage({ snapshot: { status, overview } } satisfies PortMessage));
+    ready.then(() => ports.has(port) && port.postMessage({ snapshot: snapshot() } satisfies PortMessage));
   });
 }

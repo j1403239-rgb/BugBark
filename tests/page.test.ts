@@ -30,9 +30,10 @@ describe("クリーンリンク", () => {
 
   it("残した項目まで同じときだけ、同じページとみなす", () => {
     const at = (href: string) => toPageRef(`https://a.example${href}`, keys);
-    expect(isSamePage(at("/item?id=1&t=1"), at("/item?t=2&id=1"))).toBe(true);
-    expect(isSamePage(at("/item?id=1"), at("/item?id=2"))).toBe(false);
-    expect(isSamePage(at("/item?id=1"), at("/item"))).toBe(false);
-    expect(isSamePage(at("/#/a"), at("/#/b"))).toBe(false);
+    const isSame = (a: string, b: string) => isSamePage(at(a), at(b), { environments: [] });
+    expect(isSame("/item?id=1&t=1", "/item?t=2&id=1")).toBe(true);
+    expect(isSame("/item?id=1", "/item?id=2")).toBe(false);
+    expect(isSame("/item?id=1", "/item")).toBe(false);
+    expect(isSame("/#/a", "/#/b")).toBe(false);
   });
 });

@@ -1,0 +1,230 @@
+import type { Changes, MemberInfo, Post, Rejection, SharedItem, Team } from "../sync/protocol";
+import { pickPoint } from "./annotation";
+import { isEqual } from "./equal";
+import { cleanPage, isSamePage } from "./page";
+import { canModify } from "./permission";
+import type { Annotation, Config, PageRef, Person, Point, Posted, Stage } from "./types";
+
+/** 共有したが、中継にまだ届いていない変更。null は消したもの */
+export type Outbox = Record<string, Annotation | null>;
+
+/**
+ * このPCにある指摘のすべて。
+ * 画面に出すのは、共有済みの指摘に、まだ届いていない自分の変更と下書きを重ねたもの。
+ */
+export interface Board {
+  drafts: Annotation[];
+  outbox: Outbox;
+  /** 中継から受け取った指摘。rev は、どこまで受け取ったかの印 */
+  shared: { relayId: string | null; rev: number; items: Record<string, SharedItem> };
+  team: (Team & { me: MemberInfo }) | null;
+  /** ほかの人の吹き出しを、このPCだけで動かした位置（F-42） */
+  balloons: Record<string, Point>;
+  /** 表示をOFFにした人の番号（F-07） */
+  hidden: string[];
+}
+
+export const EMPTY_BOARD: Board = {
+  drafts: [],
+  outbox: {},
+  shared: { relayId: null, rev: 0, items: {} },
+  team: null,
+  balloons: {},
+  hidden: [],
+};
+
+const GONE = "この指摘は、すでに消されています。";
+
+/** 参加する前は、下書きだけを扱う名前のない人とみなす */
+const ownId = ({ team }: Board): string => team?.me.id ?? "me";
+
+export function addDraft(board: Board, annotation: Annotation): Board {
+  const me = ownId(board);
+  return {
+    ...board,
+    drafts: [...board.drafts, annotation],
+    // 自分の表示をOFFにしたまま書いても、書いたものが見えなくならないようにする
+    hidden: board.hidden.includes(me) ? board.hidden.filter((id) => id !== me) : board.hidden,
+  };
+}
+
+/** 直したり消したりしてよい、自分の指摘を探す */
+export function findMine(board: Board, id: string): Annotation {
+  const draft = board.drafts.find((annotation) => annotation.id === id);
+  if (draft) return draft;
+  if (id in board.outbox) return board.outbox[id] ?? fail(GONE);
+  const item = board.shared.items[id];
+  if (!item) return fail(GONE);
+  return canModify(item.author, ownId(board)) ? item.annotation : fail("ほかの人の指摘は変えられません。");
+}
+
+/** 下書きはその場で直し、共有したものは中継にも送る */
+export function replaceMine(board: Board, annotation: Annotation): Board {
+  const { id } = findMine(board, annotation.id);
+  if (board.drafts.some((draft) => draft.id === id)) {
+    return { ...board, drafts: board.drafts.map((draft) => (draft.id === id ? annotation : draft)) };
+  }
+  return { ...board, outbox: { ...board.outbox, [id]: annotation } };
+}
+
+export function removeMine(board: Board, id: string): Board {
+  findMine(board, id);
+  if (board.drafts.some((draft) => draft.id === id)) {
+    return { ...board, drafts: board.drafts.filter((draft) => draft.id !== id) };
+  }
+  return { ...board, outbox: { ...board.outbox, [id]: null } };
+}
+
+export function isOthers(board: Board, id: string): boolean {
+  const item = board.shared.items[id];
+  return item !== undefined && !canModify(item.author, ownId(board));
+}
+
+/** ほかの人の吹き出しの、このPCでの見え方だけを変える */
+export function moveView(board: Board, id: string, balloon: Point): Board {
+  return { ...board, balloons: { ...board.balloons, [id]: pickPoint(balloon) } };
+}
+
+export function setHidden(board: Board, id: string, hidden: boolean): Board {
+  const others = board.hidden.filter((item) => item !== id);
+  return { ...board, hidden: hidden ? [...others, id] : others };
+}
+
+/** 下書きをまとめて送信待ちに移す（F-10） */
+export function shareDrafts(board: Board): Board {
+  const { team, drafts } = board;
+  if (!team) return fail("先に「設定とメンバー」で、チームに参加してください。");
+  const cleaned = drafts.map((draft) => ({ ...draft, page: cleanPage(draft.page, team.config.pageKeys) }));
+  const added = Object.fromEntries(cleaned.map((draft) => [draft.id, draft]));
+  return { ...board, drafts: [], outbox: { ...board.outbox, ...added } };
+}
+
+export function toPost(outbox: Outbox): Post {
+  const entries = Object.entries(outbox);
+  return {
+    annotations: entries.flatMap(([, annotation]) => annotation ?? []),
+    deleted: entries.flatMap(([id, annotation]) => (annotation ? [] : [id])),
+  };
+}
+
+/** 中継に届いた分を、送信待ちから外す。送っている間に直したものは残し、もう一度送る */
+export function settle(board: Board, sent: Outbox, rejected: Rejection[]): Board {
+  const isSettled = (id: string) => id in sent && isEqual(board.outbox[id], sent[id]);
+  // 受け付けられなかったものは、書いた内容を失わないよう下書きに戻す
+  const returned = rejected.flatMap(({ id }) => {
+    const annotation = isSettled(id) && !board.shared.items[id] ? sent[id] : null;
+    return annotation ? [annotation] : [];
+  });
+  return {
+    ...board,
+    drafts: returned.length > 0 ? [...board.drafts, ...returned] : board.drafts,
+    outbox: Object.fromEntries(Object.entries(board.outbox).filter(([id]) => !isSettled(id))),
+  };
+}
+
+/** 参加したとき、メンバーや設定が変わったとき */
+export function receiveTeam(board: Board, team: NonNullable<Board["team"]>): Board {
+  if (isEqual(board.team, team)) return board;
+  const next = { ...board, team };
+  const isSameRelay = board.shared.relayId === team.relayId;
+  if (!isSameRelay) {
+    next.shared = { relayId: team.relayId, rev: 0, items: {} };
+    next.balloons = {};
+    next.hidden = [];
+  }
+  if (!board.team || (isSameRelay && board.team.me.id === team.me.id)) return next;
+  // 別の中継や別の人として参加し直したら、送信待ちを勝手に送らず、下書きに戻す。
+  // 前の人の名前で共有済みのものは、もう直せないので戻さない
+  const waiting = toPost(board.outbox).annotations.filter(({ id }) => !(id in next.shared.items));
+  next.drafts = [...board.drafts, ...waiting];
+  next.outbox = {};
+  return next;
+}
+
+export function receiveChanges(board: Board, changes: Changes): Board {
+  if (changes.relayId !== board.shared.relayId) return board;
+  const items = changes.full ? {} : { ...board.shared.items };
+  for (const item of changes.items) items[item.annotation.id] = item;
+  for (const id of changes.deleted) delete items[id];
+  const balloons = Object.entries(board.balloons).filter(([id]) => id in items);
+  return {
+    ...board,
+    shared: { relayId: changes.relayId, rev: changes.rev, items },
+    balloons: balloons.length < Object.keys(board.balloons).length ? Object.fromEntries(balloons) : board.balloons,
+  };
+}
+
+interface Entry extends SharedItem {
+  stage: Stage;
+}
+
+function allEntries(board: Board): Entry[] {
+  const me = ownId(board);
+  const own = (annotation: Annotation, stage: Stage): Entry => ({ author: me, annotation, stage });
+  const drafts = new Set(board.drafts.map(({ id }) => id));
+  return [
+    ...Object.entries(board.shared.items)
+      .filter(([id]) => !(id in board.outbox) && !drafts.has(id))
+      .map(([, item]): Entry => ({ ...item, stage: "shared" })),
+    ...toPost(board.outbox).annotations.map((annotation) => own(annotation, "waiting")),
+    ...board.drafts.map((annotation) => own(annotation, "draft")),
+  ];
+}
+
+export function personOf({ team }: Board, id: string): Person {
+  const known = team?.members.find((member) => member.id === id);
+  return known ?? { id, name: team ? "名前の分からない人" : "", color: 0 };
+}
+
+/** そのページに出す指摘。表示をOFFにした人の分は除く */
+export function listFor(board: Board, page: PageRef, config: Config): Posted[] {
+  const isHere = ({ annotation }: Entry) =>
+    isSamePage(cleanPage(annotation.page, config.pageKeys), page, config);
+  return allEntries(board)
+    .filter((entry) => !board.hidden.includes(entry.author) && isHere(entry))
+    .sort((a, b) => compare(a.annotation, b.annotation))
+    .map(({ author, annotation, stage }) => {
+      const mine = canModify(author, ownId(board));
+      const moved = mine ? undefined : board.balloons[annotation.id];
+      return {
+        annotation: moved ? { ...annotation, balloon: moved } : annotation,
+        author: personOf(board, author),
+        stage,
+        mine,
+      };
+    });
+}
+
+/** アイコンの画面と設定ページに出す、共有の状況 */
+export interface Sharing {
+  drafts: number;
+  waiting: number;
+  shared: number;
+  /** 指摘のある人 */
+  people: (Person & { hidden: boolean })[];
+  /** まだ参加していなければ null */
+  config: Config | null;
+}
+
+export function summarize(board: Board): Sharing {
+  const authors = [...new Set(allEntries(board).map(({ author }) => author))];
+  const order = new Map(board.team?.members.map(({ id }, i) => [id, i]));
+  authors.sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
+  return {
+    drafts: board.drafts.length,
+    waiting: Object.keys(board.outbox).length,
+    shared: Object.keys(board.shared.items).length,
+    people: board.team ? authors.map((id) => ({ ...personOf(board, id), hidden: board.hidden.includes(id) })) : [],
+    config: board.team?.config ?? null,
+  };
+}
+
+/** 古い順。同じ日時のものは番号の順にして、いつも同じ並びにする */
+export function compare(a: Annotation, b: Annotation): number {
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function fail(message: string): never {
+  throw new Error(message);
+}

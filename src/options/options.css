@@ -20,6 +20,9 @@ input, textarea {
   border-radius: 6px;
   font: inherit;
 }
+input[type="checkbox"] { width: auto; margin: 0 6px 0 0; }
+label.check { margin: 4px 0 14px; }
+form .muted { margin-top: -4px; font-size: 13px; }
 #code, code { font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.02em; }
 button {
   padding: 5px 12px;

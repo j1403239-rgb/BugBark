@@ -1,9 +1,9 @@
 import { KIND_LABELS } from "../core/annotation";
-import { canModify } from "../core/permission";
 import { confirmButton } from "../ui/confirm";
 import { h } from "../ui/dom";
-import type { Handlers, Located } from "./actions";
-import type { Layer } from "./layer";
+import { colorOf } from "../core/colors";
+import { describeSource, type Handlers, type Located } from "./actions";
+import { type Layer, setColor } from "./layer";
 
 export interface MissingItem extends Located {
   reason: string;
@@ -19,7 +19,6 @@ export class MissingList {
 
   constructor(
     layer: Layer,
-    private readonly me: string,
     private readonly handlers: Handlers,
   ) {
     const close = h("button", { type: "button" }, "閉じる");
@@ -34,12 +33,18 @@ export class MissingList {
     layer.root.append(this.panel, this.toggle);
   }
 
+  get isOpen(): boolean {
+    return !this.panel.hidden;
+  }
+
   update(items: MissingItem[]): void {
     // 消すかどうかを確かめている途中で作り直さないよう、中身が変わったときだけ描く
     const key = JSON.stringify(
-      items.map(({ annotation, missing, reason, widthGap }) => [
+      items.map(({ annotation, author, stage, missing, reason, widthGap }) => [
         annotation.id,
         annotation.updatedAt,
+        author,
+        stage,
         missing,
         reason,
         widthGap,
@@ -59,10 +64,10 @@ export class MissingList {
   }
 
   private createItem(item: MissingItem): HTMLElement {
-    const { annotation, author, reason, widthGap } = item;
+    const { annotation, author, mine, reason, widthGap } = item;
     const problem = h("p", { className: "problem", hidden: true });
     const actions = h("div", { className: "actions" });
-    if (canModify(author, this.me)) {
+    if (mine) {
       const repaste = h("button", { type: "button" }, "貼り直す");
       const edit = h("button", { type: "button" }, "直す");
       repaste.addEventListener("click", () => {
@@ -76,10 +81,12 @@ export class MissingList {
       });
       actions.append(confirmButton("消す", () => this.handlers.onDelete(annotation), problem), edit, repaste);
     }
+    const meta = h("div", { className: "meta" }, `${describeSource(item)}・${KIND_LABELS[annotation.kind]}`);
+    setColor(meta, colorOf(author.color));
     return h(
       "li",
       {},
-      h("div", { className: "meta" }, `下書き・${KIND_LABELS[annotation.kind]}`),
+      meta,
       h("p", { className: "comment" }, annotation.comment),
       widthGap !== null && h("span", { className: "tag" }, widthGap),
       h("p", { className: "reason" }, reason),

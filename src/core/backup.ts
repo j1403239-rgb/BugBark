@@ -1,4 +1,6 @@
-import type { Annotation, DraftFile } from "./types";
+import { type Board, compare, personOf } from "./board";
+import { parseAnnotation } from "./parse";
+import type { Annotation, Config } from "./types";
 
 export interface BackupFile {
   schemaVersion: 1;
@@ -6,10 +8,15 @@ export interface BackupFile {
   annotations: (Annotation & { author: string })[];
 }
 
-export function buildBackup(file: DraftFile, product: string): BackupFile {
-  const annotations = file.annotations
-    .map(({ id, kind, comment, ...rest }) => ({ id, author: file.author, kind, comment, ...rest }))
-    .sort((a, b) => compare(a.createdAt, b.createdAt) || compare(a.id, b.id));
+/** 共有済みの指摘を全員分まとめる。下書きと、まだ中継に届いていない変更は入れない */
+export function buildBackup(board: Board, { product, pageKeys }: Config): BackupFile {
+  const annotations = Object.values(board.shared.items)
+    .sort((a, b) => compare(a.annotation, b.annotation))
+    .map(({ author, annotation }) => {
+      // どのPCで書き出しても、項目の順番までそろえる
+      const { id, ...rest } = parseAnnotation(annotation, pageKeys);
+      return { id, author: personOf(board, author).name, ...rest };
+    });
   return { schemaVersion: 1, product, annotations };
 }
 
@@ -23,8 +30,6 @@ export function serializeBackup(backup: BackupFile): string {
 
 /** 毎回同じ名前にして、前のファイルに上書きしやすくする */
 export function backupFileName(product: string): string {
-  const name = product.replace(/[^\w.-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  const name = product.replace(/[^\p{L}\p{N}_.-]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "");
   return name ? `bugbark-${name}.json` : "bugbark.json";
 }
-
-const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

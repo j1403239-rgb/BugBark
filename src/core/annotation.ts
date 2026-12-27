@@ -1,4 +1,4 @@
-import { toCleanLink, toPageRef } from "./page";
+import { cleanPage } from "./page";
 import type {
   Annotation,
   AnnotationContext,
@@ -19,11 +19,20 @@ export const KIND_LABELS: Record<Kind, string> = {
   good: "良い点",
 };
 
-/** 足りない入力があれば、使う人に見せる文を返す */
+const MAX_TEXT = 10_000;
+export const MAX_TARGETS = 50;
+
+/** 足りない入力や長すぎる入力があれば、使う人に見せる文を返す */
 export function findInputProblem(input: Partial<AnnotationInput>): string | null {
   if (!input.kind || !KINDS.includes(input.kind)) return "種類を選んでください。";
   if (!input.comment?.trim()) return "コメントを入力してください。";
-  return null;
+  const longest = Math.max(...[input.comment, input.steps, input.expected].map((text) => text?.length ?? 0));
+  return longest > MAX_TEXT ? `1つの欄に入れられるのは${MAX_TEXT}文字までです。` : null;
+}
+
+/** 直した日時。PCの時計がずれていても、直す前より必ず新しくする */
+export function nextTime(previous: string, now: Date): string {
+  return new Date(Math.max(now.getTime(), Date.parse(previous) + 1)).toISOString();
 }
 
 /** 前の版で保存した下書きを、今の形に直す */
@@ -70,7 +79,7 @@ export function createAnnotation(
     createdAt: meta.now,
     updatedAt: meta.now,
     // 画面側の作り間違いで余分なものが混ざっても残らないよう、保存する直前にも絞り込む
-    page: toPageRef(toCleanLink(context.page), meta.pageKeys),
+    page: cleanPage(context.page, meta.pageKeys),
     branch: meta.branch,
     ...pickEnvironment(context),
     balloon: null,
@@ -116,6 +125,7 @@ function pickSize(size: Size): Size {
 
 function pickTargets(targets: Target[]): Target[] {
   if (targets.length === 0) throw new Error("指摘する要素を選んでください。");
+  if (targets.length > MAX_TARGETS) throw new Error(`1つの指摘で選べる場所は${MAX_TARGETS}か所までです。`);
   return targets.map(pickTarget);
 }
 

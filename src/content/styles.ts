@@ -1,4 +1,5 @@
 import { CORNER } from "../core/balloon";
+import { COLORS } from "../core/colors";
 
 export const STYLES = `
 :host {
@@ -19,18 +20,19 @@ export const STYLES = `
   font: 13px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
   color: #1f2328;
 }
+.highlight, .area, .bubble, .balloon, .card, .lines line { --color: ${COLORS[0]}; }
 .curtain { inset: 0; cursor: crosshair; touch-action: none; }
 .guide {
   top: 16px; left: 50%; transform: translateX(-50%);
   padding: 8px 16px; border-radius: 999px;
   background: #1f2328; color: #fff; white-space: nowrap;
 }
-.highlight { border: 2px solid #b45309; border-radius: 3px; background: rgb(245 158 11 / .15); }
+.highlight { border: 2px solid var(--color); border-radius: 3px; background: color-mix(in srgb, var(--color) 14%, transparent); }
 
 .highlight[data-number]::before {
   content: attr(data-number);
   position: absolute; left: -2px; bottom: 100%; min-width: 18px; padding: 0 4px;
-  border-radius: 3px 3px 0 0; background: #b45309; color: #fff;
+  border-radius: 3px 3px 0 0; background: var(--color); color: #fff;
   font-size: 11px; line-height: 18px; text-align: center;
 }
 
@@ -44,12 +46,12 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
 
 /* 囲んだ範囲。下のページはそのまま操作できる */
 .area {
-  border: 2px dashed #b45309; border-radius: ${CORNER}px; background: rgb(245 158 11 / .06);
+  border: 2px dashed var(--color); border-radius: ${CORNER}px; background: color-mix(in srgb, var(--color) 6%, transparent);
   box-shadow: 0 0 0 1px rgb(255 255 255 / .6);
 }
 .dot {
   position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; padding: 0;
-  border: 2px solid #fff; border-radius: 50%; background: #b45309;
+  border: 2px solid #fff; border-radius: 50%; background: var(--color);
   box-shadow: 0 0 0 1px rgb(0 0 0 / .3);
 }
 .numbered .dot {
@@ -57,17 +59,19 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
   color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; text-align: center;
 }
 .lines { inset: 0; width: 100%; height: 100%; }
-.lines line { stroke: #b45309; stroke-width: 2; }
+.lines line { stroke: var(--color); stroke-width: 2; }
 .lines .link { stroke-dasharray: 6 4; }
 .balloon {
   display: grid; width: max-content; max-width: 230px; padding: 5px 10px;
-  border: 1.5px solid #b45309; border-radius: ${CORNER}px; background: #fffbeb; text-align: left;
+  border: 1.5px solid var(--color); border-radius: ${CORNER}px;
+  background: color-mix(in srgb, var(--color) 7%, #fff); text-align: left;
   box-shadow: 0 2px 8px rgb(0 0 0 / .18); cursor: grab; touch-action: none; user-select: none;
 }
+.balloon.draft { border-style: dashed; }
 .balloon.opened { visibility: hidden; }
 .balloon:active, .handle:active { cursor: grabbing; }
 .handle { margin: -14px -14px 0; padding: 14px 14px 4px; cursor: grab; touch-action: none; user-select: none; }
-.meta { font-size: 11px; color: #92400e; }
+.meta { font-size: 11px; color: var(--color); }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .tags:empty { display: none; }
 .tag {

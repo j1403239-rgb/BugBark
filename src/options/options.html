@@ -12,6 +12,9 @@
       <p id="status" role="status"></p>
       <div id="help" hidden></div>
       <form id="join">
+        <p id="replace-note" hidden>
+          別の中継に参加すると、このPCにある指摘は、その中継のものに置き換わります。今の指摘を残すときは、先にBugBarkのアイコンの「指摘をJSONでダウンロード」で保存してください。
+        </p>
         <label for="code">招待コード</label>
         <input id="code" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" />
         <button type="submit" class="primary">参加する</button>
@@ -30,6 +33,26 @@
         <textarea id="names" rows="3"></textarea>
         <button type="submit" class="primary">招待コードを作る</button>
         <p class="problem" id="invite-problem" role="alert" hidden></p>
+      </form>
+      <h2>チームの設定</h2>
+      <p class="muted">全員の拡張機能に配られます。</p>
+      <form id="config">
+        <label for="product">製品名（JSONのファイル名に使います）</label>
+        <input id="product" maxlength="100" />
+        <label for="sites">同じ製品のサイト（1行に1つ、名前とURL）</label>
+        <textarea id="sites" rows="3" spellcheck="false" placeholder="手元 http://localhost:3000&#10;検証 https://staging.example.com"></textarea>
+        <p class="muted">ここに書いたサイトどうしは、パスが同じなら同じページとして扱い、互いの指摘を出します。</p>
+        <label for="query">URLの「?」以降で残す項目（空白で区切る）</label>
+        <input id="query" spellcheck="false" placeholder="id tab" />
+        <p class="muted">
+          ページの区別に必要な項目だけを書いてください。ほかは保存しません。メールアドレスやログイン用の項目は書かないでください。項目を外すと、保存済みの指摘からもその部分が消え、元に戻せません。
+        </p>
+        <label class="check"><input type="checkbox" id="hash-route" /> URLの「#/」で始まる部分を残す（「#/cart」のように画面を区別するサイト）</label>
+        <label for="branch">いつものブランチ</label>
+        <input id="branch" maxlength="100" spellcheck="false" />
+        <button type="submit" class="primary">設定を保存</button>
+        <span id="config-result" role="status"></span>
+        <p class="problem" id="config-problem" role="alert" hidden></p>
       </form>
     </section>
     <script src="options.js"></script>

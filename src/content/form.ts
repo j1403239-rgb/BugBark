@@ -9,6 +9,7 @@ interface FormOptions {
   /** 指した場所。入力欄は、ここを隠さないように置く */
   at: Box;
   initial?: AnnotationInput;
+  saveLabel: string;
   onAddTarget: () => void;
   onSave: (input: AnnotationInput) => Promise<void>;
   onClose?: () => void;
@@ -77,7 +78,7 @@ export class Form {
     placeAt(this.card, placeForm(sizeOf(this.card), this.place, screenSize()));
   }
 
-  open({ at, initial, onAddTarget, onSave, onClose }: FormOptions): void {
+  open({ at, initial, saveLabel, onAddTarget, onSave, onClose }: FormOptions): void {
     this.close();
     this.place = at;
     const radios = KINDS.map((kind) =>
@@ -98,7 +99,7 @@ export class Form {
     this.targetList = h("div", { className: "targets" });
     const add = h("button", { type: "button", className: "add" }, "＋ 場所を追加");
     add.addEventListener("click", onAddTarget);
-    const save = h("button", { type: "submit", className: "primary" }, "下書きに保存");
+    const save = h("button", { type: "submit", className: "primary" }, saveLabel);
     const cancel = h("button", { type: "button" }, "やめる");
 
     const card = h(

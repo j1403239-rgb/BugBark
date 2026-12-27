@@ -2,33 +2,35 @@ import type {
   Annotation,
   AnnotationContext,
   AnnotationInput,
-  DraftFile,
+  Config,
   Environment,
-  PageKeys,
   PageRef,
   Point,
+  Posted,
   Target,
 } from "./core/types";
 
 export interface Session {
-  me: string;
-  pageKeys: PageKeys;
+  /** チームに参加しているか */
+  joined: boolean;
+  config: Config;
 }
 
 /** ページ側から background への依頼と、その返事 */
 export interface Requests {
   getSession: { args: object; result: Session };
   hash: { args: { texts: string[] }; result: string[] };
-  /** そのページの下書きだけに絞ったもの */
-  listDrafts: { args: { page: PageRef }; result: DraftFile };
+  /** そのページに出す指摘だけに絞ったもの */
+  listAnnotations: { args: { page: PageRef }; result: Posted[] };
   createDraft: { args: { input: AnnotationInput; context: AnnotationContext }; result: Annotation };
-  updateDraft: {
+  updateAnnotation: {
     args: { id: string; input: AnnotationInput; targets: Target[]; environment?: Environment };
     result: Annotation;
   };
   /** 自分の指摘なら指摘と一緒に、ほかの人の指摘ならこのPCだけに保存する */
   moveBalloon: { args: { id: string; balloon: Point }; result: null };
-  deleteDraft: { args: { id: string }; result: null };
+  deleteAnnotation: { args: { id: string }; result: null };
+  /** 拡張機能の画面からだけ使える */
   exportBackup: { args: object; result: { fileName: string; count: number; text: string } };
 }
 
@@ -38,3 +40,5 @@ export type Reply = { ok: true; value: unknown } | { ok: false; error: string };
 
 /** アイコンの画面からページ側への合図 */
 export const START_PICKING = "startPicking";
+/** 指摘、メンバー、設定のどれかが変わったという、background からページ側への合図 */
+export const BOARD_CHANGED = "boardChanged";

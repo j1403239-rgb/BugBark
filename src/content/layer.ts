@@ -67,11 +67,15 @@ export class Layer {
 
   /** 画面の上に、短い知らせを出す */
   notify(text: string): void {
-    this.notice?.remove();
+    this.clearNotice();
     const notice = h("div", { className: "guide", role: "status" }, text);
     this.notice = notice;
     this.root.append(notice);
     setTimeout(() => notice.remove(), 5000);
+  }
+
+  clearNotice(): void {
+    this.notice?.remove();
   }
 
   private keepFocus(change: () => void): void {
@@ -87,10 +91,11 @@ export class Layer {
   }
 
   /** 選んだ場所を囲む。2つ以上なら番号を付ける。見つからないものは番号だけ飛ばす */
-  outline(marks: (Mark | null)[]): void {
+  outline(marks: (Mark | null)[], color?: string): void {
     for (const frame of this.selected) frame.node.remove();
     this.selected = marks.map((mark, i) => {
       const frame = createFrame(mark);
+      if (color) setColor(frame.node, color);
       if (marks.length > 1) frame.node.dataset.number = String(i + 1);
       return frame;
     });
@@ -132,6 +137,11 @@ export function moveTo(node: HTMLElement, { left, top, width, height }: Box): vo
     width: `${width}px`,
     height: `${height}px`,
   });
+}
+
+/** その人の色で描く。中の要素にも伝わる */
+export function setColor(node: HTMLElement | SVGElement, color: string): void {
+  node.style.setProperty("--color", color);
 }
 
 export const screenSize = (): Size => ({ width: innerWidth, height: innerHeight });

@@ -97,15 +97,35 @@ export interface Annotation extends AnnotationInput, AnnotationContext {
   balloon: Point | null;
 }
 
-export interface DraftFile {
-  schemaVersion: 1;
-  author: string;
-  annotations: Annotation[];
+/** 指摘した人。color は、色の並び（core/colors.ts）の番号 */
+export interface Person {
+  id: string;
+  name: string;
+  color: number;
+}
+
+/** draft: 下書き / waiting: 共有したが、中継にまだ届いていない / shared: 共有済み */
+export type Stage = "draft" | "waiting" | "shared";
+
+/** 画面に出す1件の指摘 */
+export interface Posted {
+  annotation: Annotation;
+  author: Person;
+  stage: Stage;
+  /** 自分の指摘か。直す、消すのは本人だけ（F-06） */
+  mine: boolean;
+}
+
+/** 同じ製品を動かしている場所。例: 手元の開発環境、検証環境 */
+export interface Site {
+  name: string;
+  origin: string;
 }
 
 export interface Config {
   product: string;
   defaultBranch: string;
+  environments: Site[];
   pageKeys: PageKeys;
 }
 

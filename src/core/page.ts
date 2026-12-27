@@ -1,4 +1,4 @@
-import type { PageKeys, PageRef } from "./types";
+import type { Config, PageKeys, PageRef } from "./types";
 
 function keepQuery(params: URLSearchParams, names: string[]): string | null {
   const kept = new URLSearchParams();
@@ -34,6 +34,14 @@ export function toCleanLink(page: PageRef): string {
   return `${page.origin}${page.path}${query}${hash}`;
 }
 
-export function isSamePage(a: PageRef, b: PageRef): boolean {
-  return toCleanLink(a) === toCleanLink(b);
+/** 残すと決めた部分だけに絞り直す */
+export function cleanPage(page: PageRef, keys: PageKeys): PageRef {
+  return toPageRef(toCleanLink(page), keys);
+}
+
+/** 設定した環境どうし（手元と検証環境など）は、場所が違っても同じページとして扱う */
+export function isSamePage(a: PageRef, b: PageRef, { environments }: Pick<Config, "environments">): boolean {
+  const isKnown = (page: PageRef) => environments.some(({ origin }) => origin === page.origin);
+  if (a.origin !== b.origin && !(isKnown(a) && isKnown(b))) return false;
+  return toCleanLink({ ...a, origin: "" }) === toCleanLink({ ...b, origin: "" });
 }

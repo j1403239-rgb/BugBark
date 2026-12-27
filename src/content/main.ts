@@ -4,7 +4,7 @@ import { HOST_TAG } from "../core/host";
 import { isSamePage, toPageRef } from "../core/page";
 import type { Box } from "../core/position";
 import type { AnnotationInput, PageRef, Target } from "../core/types";
-import { START_PICKING } from "../messages";
+import { BOARD_CHANGED, START_PICKING } from "../messages";
 import type { Located } from "./actions";
 import { Bubbles } from "./bubbles";
 import { Form } from "./form";
@@ -22,27 +22,33 @@ if (!state.__bugbarkStarted) {
 }
 
 async function start(): Promise<void> {
+  const ready = setup();
   // 合図を取りこぼさないよう、準備が終わる前から受け付ける
-  let openPicker: () => void = () => {};
-  const ready = new Promise<void>((resolve) => {
-    chrome.runtime.onMessage.addListener((message: { type?: string }, sender, sendResponse) => {
-      if (sender.id !== chrome.runtime.id || message.type !== START_PICKING) return false;
-      ready.then(() => openPicker());
+  chrome.runtime.onMessage.addListener((message: { type?: string }, sender, sendResponse) => {
+    if (sender.id !== chrome.runtime.id) return false;
+    const respond = (run: (app: App) => void) => {
+      ready.then(run, () => {});
       sendResponse({ ok: true });
-      return false;
-    });
-    setup().then((pick) => {
-      openPicker = pick;
-      resolve();
-    }, (error: unknown) => console.warn("BugBark:", error));
+    };
+    if (message.type === START_PICKING) respond((app) => app.pick());
+    if (message.type === BOARD_CHANGED) respond((app) => app.refresh());
+    return false;
   });
   await ready;
 }
 
-async function setup(): Promise<() => void> {
-  const session = await send("getSession", {});
-  const currentPage = () => toPageRef(location.href, session.pageKeys);
+interface App {
+  pick: () => void;
+  refresh: () => void;
+}
+
+async function setup(): Promise<App> {
+  let session = await send("getSession", {});
+  const currentPage = () => toPageRef(location.href, session.config.pageKeys);
+  const isSame = (a: PageRef, b: PageRef) => isSamePage(a, b, session.config);
   let page = currentPage();
+  /** 指摘や設定が変わったが、まだ画面に反映していない */
+  let isStale = false;
 
   const layer = new Layer();
   const picker = new Picker(layer);
@@ -53,8 +59,8 @@ async function setup(): Promise<() => void> {
     if (form.isOpen) layer.notify("入力中の指摘を、先に保存するか「やめる」を押してください。");
     return form.isOpen;
   };
-  const bubbles = new Bubbles(layer, session.me, {
-    onEdit: ({ annotation, marks }, at) => {
+  const bubbles = new Bubbles(layer, {
+    onEdit: ({ annotation, marks, stage }, at) => {
       if (isWriting()) return;
       const original = annotation.targets.map((target, i) => ({
         target: Promise.resolve(target),
@@ -65,17 +71,18 @@ async function setup(): Promise<() => void> {
         at,
         page: annotation.page,
         initial: annotation,
+        saveLabel: stage === "draft" ? "下書きに保存" : "保存して共有",
         selected,
         save: (input, targets) => {
           // すべて選び直したら、画面サイズなどの記録も今のものに替える
           const isKept = selected.some((selection) => original.includes(selection));
           const environment = isKept ? undefined : currentEnvironment();
-          return send("updateDraft", { id: annotation.id, input, targets, environment });
+          return send("updateAnnotation", { id: annotation.id, input, targets, environment });
         },
       });
     },
     onDelete: async (annotation) => {
-      await send("deleteDraft", { id: annotation.id });
+      await send("deleteAnnotation", { id: annotation.id });
       await load();
     },
     onRepaste: (located) => {
@@ -86,10 +93,24 @@ async function setup(): Promise<() => void> {
     },
   });
 
-  async function load(): Promise<void> {
+  async function load(canShow = () => true): Promise<void> {
     const requested = page;
-    const drafts = await send("listDrafts", { page: requested });
-    if (requested === page) await bubbles.show(drafts);
+    const items = await send("listAnnotations", { page: requested });
+    if (requested !== page) return;
+    if (canShow()) await bubbles.show(items);
+    else isStale = true;
+  }
+
+  /** 書いている途中や読んでいる途中は、画面を変えない（F-12） */
+  const canRefresh = () => !document.hidden && !form.isOpen && !picker.isActive && !bubbles.isBusy;
+
+  /** ほかの人の変更を画面に出す。今は出せないときは、手が空いてから出す */
+  async function refresh(): Promise<void> {
+    isStale = !canRefresh();
+    if (isStale) return;
+    session = await send("getSession", {});
+    page = currentPage();
+    await load(canRefresh);
   }
 
   function pick(): void {
@@ -107,8 +128,12 @@ async function setup(): Promise<() => void> {
         openForm({
           at,
           page: context.page,
+          saveLabel: "下書きに保存",
           selected: [selection],
-          save: (input, targets) => send("createDraft", { input, context: { ...context, targets } }),
+          save: async (input, targets) => {
+            await send("createDraft", { input, context: { ...context, targets } });
+            if (session.joined) layer.notify("下書きに保存しました。BugBarkのアイコンから、まとめて共有できます。");
+          },
         });
       },
     });
@@ -122,14 +147,14 @@ async function setup(): Promise<() => void> {
         marks.map((mark, i) => (missing.includes(i) ? null : mark) ?? replaced.get(i)?.mark ?? null),
       );
     const save = async () => {
-      if (!isSamePage(currentPage(), annotation.page)) {
+      if (!isSame(currentPage(), annotation.page)) {
         throw new Error("別のページに移ったため、貼り直しをやめました。");
       }
       const targets = await Promise.all(
         annotation.targets.map((target, i) => replaced.get(i)?.target ?? target),
       );
       const environment = replaced.size === targets.length ? currentEnvironment() : undefined;
-      await send("updateDraft", { id: annotation.id, input: annotation, targets, environment });
+      await send("updateAnnotation", { id: annotation.id, input: annotation, targets, environment });
       await load();
     };
     const next = () => {
@@ -156,7 +181,7 @@ async function setup(): Promise<() => void> {
     next();
   }
 
-  function openForm({ at, page: formPage, initial, selected, save }: FormSession): void {
+  function openForm({ at, page: formPage, initial, saveLabel, selected, save }: FormSession): void {
     form.close();
     const refresh = () => {
       layer.outline(selected.map(({ mark }) => mark));
@@ -172,7 +197,7 @@ async function setup(): Promise<() => void> {
       );
     };
     const canChoose = () => {
-      if (isSamePage(currentPage(), formPage)) return true;
+      if (isSame(currentPage(), formPage)) return true;
       form.showProblem("別のページに移ったため、場所を選べません。元のページに戻ってください。");
       return false;
     };
@@ -196,6 +221,7 @@ async function setup(): Promise<() => void> {
     form.open({
       at,
       initial,
+      saveLabel,
       onAddTarget: addTarget,
       onClose: () => {
         addTarget = null;
@@ -222,7 +248,10 @@ async function setup(): Promise<() => void> {
     onTick: async () => {
       layer.attach();
       const next = currentPage();
-      if (isSamePage(next, page)) return;
+      if (isSame(next, page)) {
+        if (isStale) await refresh();
+        return;
+      }
       page = next;
       picker.stop();
       await load();
@@ -230,15 +259,20 @@ async function setup(): Promise<() => void> {
   });
 
   await load();
-  return pick;
+  return { pick, refresh: () => refresh().catch(report) };
 }
 
 interface FormSession {
   at: Box;
   page: PageRef;
   initial?: AnnotationInput;
+  saveLabel: string;
   selected: Selection[];
   save: (input: AnnotationInput, targets: Target[]) => Promise<unknown>;
+}
+
+function report(error: unknown): void {
+  if (isConnected()) console.warn("BugBark:", error);
 }
 
 /** スクロール、中身の変化、読み込みを伴わないページの切り替えを見張る */
@@ -248,9 +282,6 @@ function watchPage(handlers: {
   onChange: () => Promise<void>;
   onTick: () => Promise<void>;
 }): void {
-  const report = (error: unknown) => {
-    if (isConnected()) console.warn("BugBark:", error);
-  };
   let frame = 0;
   let timer = 0;
   const move = () => {

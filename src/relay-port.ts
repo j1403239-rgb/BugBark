@@ -3,9 +3,13 @@ import type { RelayRequests, RelayRequestType } from "./sync/protocol";
 
 export const RELAY_PORT = "relay";
 
-/** 設定ページから background への依頼 */
+/** 拡張機能の画面（アイコン、設定ページ）から background への依頼 */
 export type PortRequest =
   | { id: number; type: "join"; code: string }
+  /** 下書きをまとめて共有する */
+  | { id: number; type: "share" }
+  /** 1人分の表示を切り替える */
+  | { id: number; type: "setHidden"; personId: string; hidden: boolean }
   | { id: number; type: "send"; request: RelayRequestType; args: object };
 
 export type PortMessage =
@@ -15,6 +19,8 @@ export type PortMessage =
 
 export interface RelayPort {
   join(code: string): Promise<void>;
+  share(): Promise<void>;
+  setHidden(personId: string, hidden: boolean): Promise<void>;
   send<T extends RelayRequestType>(request: T, args: RelayRequests[T]["args"]): Promise<void>;
 }
 
@@ -49,6 +55,8 @@ export function openRelayPort(onSnapshot: (snapshot: RelaySnapshot) => void): Re
     });
   return {
     join: (code) => ask({ type: "join", code }),
+    share: () => ask({ type: "share" }),
+    setHidden: (personId, hidden) => ask({ type: "setHidden", personId, hidden }),
     send: (request, args) => ask({ type: "send", request, args }),
   };
 }

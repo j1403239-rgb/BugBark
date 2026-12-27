@@ -1,3 +1,5 @@
+import { BOARD_CHANGED } from "../messages";
+
 const SCRIPT_ID = "bugbark";
 const FILES = ["content.js"];
 
@@ -24,12 +26,21 @@ export function syncSites(): Promise<void> {
   return run;
 }
 
+async function openTabs(url: string[]): Promise<number[]> {
+  if (url.length === 0) return [];
+  return (await chrome.tabs.query({ url })).flatMap(({ id }) => id ?? []);
+}
+
 /** すでに開いているページでも、読み込み直さずに使えるようにする */
 export async function startOnOpenTabs(sites?: string[]): Promise<void> {
-  const url = sites ?? (await allowedSites());
-  if (url.length === 0) return;
-  const tabs = await chrome.tabs.query({ url });
+  const tabs = await openTabs(sites ?? (await allowedSites()));
   await Promise.allSettled(
-    tabs.map((tab) => chrome.scripting.executeScript({ target: { tabId: tab.id! }, files: FILES })),
+    tabs.map((tabId) => chrome.scripting.executeScript({ target: { tabId }, files: FILES })),
   );
+}
+
+/** 開いているページに、指摘が変わったことを知らせる。中身は、ページ側が自分の分だけを取りに来る */
+export async function notifyPages(): Promise<void> {
+  const tabs = await openTabs(await allowedSites());
+  await Promise.allSettled(tabs.map((tabId) => chrome.tabs.sendMessage(tabId, { type: BOARD_CHANGED })));
 }

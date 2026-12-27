@@ -1,5 +1,8 @@
 import { osName } from "../core/browser";
+import { formatSites, parseSites } from "../core/config";
+import { isEqual } from "../core/equal";
 import { describeStatus, formatAgo, type RelaySnapshot, unreachableHelp } from "../core/relay-status";
+import type { Config } from "../core/types";
 import { openRelayPort } from "../relay-port";
 import type { DeviceView, InviteView, MemberView, Overview } from "../sync/protocol";
 import { confirmButton } from "../ui/confirm";
@@ -7,9 +10,10 @@ import { h } from "../ui/dom";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-let latest: RelaySnapshot = { status: { state: "none" }, overview: null };
+let latest: RelaySnapshot | null = null;
 let rejoining = false;
 let shownMembers = "";
+let shownConfig: Config | null = null;
 const relay = openRelayPort((snapshot) => {
   latest = snapshot;
   render();
@@ -18,15 +22,41 @@ const relay = openRelayPort((snapshot) => {
 setInterval(render, 30_000);
 
 function render(): void {
-  const { status, overview } = latest;
+  if (!latest) return;
+  const { status, overview, sharing } = latest;
   const joined = status.state !== "none" && status.state !== "removed";
   $("status").textContent = describeStatus(status);
   $("join").hidden = joined && !rejoining;
   $("rejoin").hidden = !joined || rejoining;
+  $("replace-note").hidden = sharing.shared === 0;
   $("help").hidden = status.state !== "offline";
   if (status.state === "offline") showHelp(status.url);
   $("admin").hidden = !overview;
   if (overview) renderOverview(overview);
+  if (sharing.config) renderConfig(sharing.config);
+}
+
+/** 設定が変わったときだけ書き換える。入力の途中で届いた、関係のない知らせでは消さない */
+function renderConfig(config: Config): void {
+  if (isEqual(config, shownConfig)) return;
+  shownConfig = config;
+  $<HTMLInputElement>("product").value = config.product;
+  $<HTMLTextAreaElement>("sites").value = formatSites(config.environments);
+  $<HTMLInputElement>("query").value = config.pageKeys.query.join(" ");
+  $<HTMLInputElement>("hash-route").checked = config.pageKeys.hashRoute;
+  $<HTMLInputElement>("branch").value = config.defaultBranch;
+}
+
+function readConfig(): Config {
+  return {
+    product: $<HTMLInputElement>("product").value.trim(),
+    environments: parseSites($<HTMLTextAreaElement>("sites").value),
+    pageKeys: {
+      query: $<HTMLInputElement>("query").value.split(/[\s,、]+/).filter(Boolean),
+      hashRoute: $<HTMLInputElement>("hash-route").checked,
+    },
+    defaultBranch: $<HTMLInputElement>("branch").value.trim(),
+  };
 }
 
 function showHelp(url: string): void {
@@ -54,7 +84,7 @@ function renderOverview(overview: Overview): void {
 }
 
 function ownId(): string | null {
-  return latest.status.state === "none" ? null : latest.status.member.id;
+  return !latest || latest.status.state === "none" ? null : latest.status.member.id;
 }
 
 function createMember(member: MemberView, now: Date): HTMLElement {
@@ -146,4 +176,12 @@ $("invite").addEventListener("submit", async (event) => {
   const names = $<HTMLTextAreaElement>("names");
   const list = names.value.split("\n").filter((name) => name.trim());
   if (await run($("invite-problem"), () => relay.send("invite", { names: list }))) names.value = "";
+});
+$("config").addEventListener("input", () => {
+  $("config-result").textContent = "";
+});
+$("config").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const saved = await run($("config-problem"), async () => relay.send("setConfig", { config: readConfig() }));
+  $("config-result").textContent = saved ? "保存しました。" : "";
 });

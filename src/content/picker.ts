@@ -31,6 +31,7 @@ export class Picker {
 
   start({ guide: text, onPick, onCancel }: PickOptions): void {
     this.stop();
+    this.layer.clearNotice();
     const curtain = h("div", { className: "curtain" });
     const guide = h("div", { className: "guide" }, text);
     const frame = h("div", { className: "area", hidden: true });

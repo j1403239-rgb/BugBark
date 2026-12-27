@@ -1,5 +1,8 @@
 import { send } from "../client";
-import { describeStatus } from "../core/relay-status";
+import type { Sharing } from "../core/board";
+import { colorOf } from "../core/colors";
+import { isEqual } from "../core/equal";
+import { describeStatus, type RelaySnapshot } from "../core/relay-status";
 import { START_PICKING } from "../messages";
 import { openRelayPort } from "../relay-port";
 import { h } from "../ui/dom";
@@ -56,7 +59,7 @@ const result = document.querySelector("#export-result")!;
 async function downloadBackup(): Promise<void> {
   const { fileName, count, text } = await send("exportBackup", {});
   if (count === 0) {
-    result.textContent = "まだ指摘がありません。";
+    result.textContent = "共有済みの指摘が、まだありません。";
     return;
   }
   const href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -71,8 +74,67 @@ document.querySelector("#export")!.addEventListener("click", () => {
 });
 
 document.querySelector("#settings")!.addEventListener("click", () => chrome.runtime.openOptionsPage());
-openRelayPort(({ status }) => {
+
+const share = document.querySelector<HTMLButtonElement>("#share")!;
+const shareResult = document.querySelector("#share-result")!;
+let latest: RelaySnapshot | null = null;
+/** 送っている間は null 以外。共有を押したときの下書きの件数 */
+let sending: number | null = null;
+let shared = 0;
+let shownPeople: Sharing["people"] = [];
+
+const relay = openRelayPort((snapshot) => {
+  latest = snapshot;
+  renderSharing(snapshot);
+});
+
+function renderSharing({ status, sharing, problem }: RelaySnapshot): void {
   document.querySelector("#relay")!.textContent = describeStatus(status);
+  const { drafts, waiting, people } = sharing;
+  const joined = status.state !== "none" && status.state !== "removed";
+  document.querySelector<HTMLElement>("#sharing")!.hidden = drafts + waiting + shared === 0 && !problem;
+  share.hidden = drafts === 0 && sending === null;
+  share.disabled = !joined || sending !== null;
+  share.textContent = sending === null ? `下書き${drafts}件を共有する` : "共有しています…";
+  shareResult.textContent = describeSharing();
+
+  function describeSharing(): string {
+    if (!joined && drafts > 0) return "共有するには、下の「設定とメンバー」で招待コードを入れてください。";
+    if (sending !== null) return "";
+    if (problem) return problem;
+    if (waiting > 0) return `送信待ち${waiting}件。中継につながると、自動で送ります。`;
+    return shared > 0 ? `${shared}件を共有しました。` : "";
+  }
+  renderPeople(people);
+}
+
+function renderPeople(people: Sharing["people"]): void {
+  document.querySelector<HTMLElement>("#people-box")!.hidden = people.length === 0;
+  if (isEqual(people, shownPeople)) return;
+  shownPeople = people;
+  document.querySelector("#people")!.replaceChildren(
+    ...people.map(({ id, name, color, hidden }) => {
+      const box = h("input", { type: "checkbox", checked: !hidden });
+      box.addEventListener("change", () => relay.setHidden(id, !box.checked).catch(() => {}));
+      const mark = h("i");
+      mark.style.background = colorOf(color);
+      return h("li", {}, h("label", {}, box, mark, name));
+    }),
+  );
+}
+
+share.addEventListener("click", async () => {
+  if (!latest) return;
+  sending = latest.sharing.drafts;
+  renderSharing(latest);
+  try {
+    await relay.share();
+    shared = sending;
+  } catch (error) {
+    latest = { ...latest, problem: error instanceof Error ? error.message : "共有できませんでした。" };
+  }
+  sending = null;
+  renderSharing(latest);
 });
 
 render().catch(() => show("画面を開けませんでした。もう一度押してください。"));

@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { type WebSocket, WebSocketServer } from "ws";
 import { type Channel, createEphemeral, createQueue, type Hello, openChannel } from "../../src/sync/channel";
 import {
+  MAX_MESSAGE,
   type Overview,
   type Refusal,
   type RelayMessage,
@@ -9,6 +10,7 @@ import {
   type RelayRequest,
   SILENCE_LIMIT,
 } from "../../src/sync/protocol";
+import { changeConfig, changesSince, postAnnotations } from "./annotations";
 import { LOCAL_PAGE, REMOTE_PAGE } from "./page";
 import {
   acceptDevice,
@@ -22,11 +24,13 @@ import {
   removeMember,
   revokeInvite,
   toInfo,
+  toTeam,
 } from "./state";
 import type { Store } from "./store";
 
 const MAX_CONNECTIONS = 300;
-const MAX_MESSAGE = 1024 * 1024;
+/** 最初の挨拶の大きさ。まだ相手が分からないので、短いものだけを受け取る */
+const MAX_HELLO = 2000;
 const HELLO_TIMEOUT = 10_000;
 
 interface Peer {
@@ -34,6 +38,8 @@ interface Peer {
   deviceId: string;
   memberId: string;
   since: string;
+  /** どこまで変更を送ったか。受け取り始めるまでは undefined、最初から全部送るときは null */
+  sent?: number | null;
   send: (message: RelayMessage) => void;
 }
 
@@ -79,6 +85,15 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     for (const { send } of admins) send(message);
   }
 
+  /** まだ送っていない変更を、受け取り始めている全員に送る */
+  function sendChanges(): void {
+    for (const peer of peers) {
+      if (peer.sent === undefined || peer.sent === state.rev) continue;
+      peer.send({ push: "changes", changes: changesSince(state, peer.sent) });
+      peer.sent = state.rev;
+    }
+  }
+
   /** 外したPCとの接続を、その場で切る */
   function disconnectRemoved(): void {
     for (const peer of peers) {
@@ -90,8 +105,29 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   async function saveAndAnnounce(): Promise<null> {
     await store.save();
     disconnectRemoved();
+    for (const { send } of peers) send({ push: "team", team: toTeam(state) });
     await announce();
     return null;
+  }
+
+  async function handleMember(peer: Peer, request: RelayRequest): Promise<unknown> {
+    switch (request.type) {
+      case "sync":
+        // 別の中継の続きや、知らない番号の続きを求められたら、最初から送る
+        peer.sent = request.relayId === state.id && request.rev > 0 && request.rev <= state.rev ? request.rev : null;
+        sendChanges();
+        return null;
+      case "post": {
+        const { id } = findMember(state, peer.memberId);
+        const rejected = postAnnotations(state, id, request, new Date());
+        // 送り直しで変更がなくても、前回の保存に失敗しているかもしれないので、必ず保存する
+        await store.save();
+        sendChanges();
+        return { rejected };
+      }
+      default:
+        return handleAdmin(peer, request);
+    }
   }
 
   async function handleAdmin(peer: Peer, request: RelayRequest): Promise<unknown> {
@@ -120,6 +156,11 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
         if (request.memberId === peer.memberId) throw new Error("自分は外せません。");
         removeMember(state, request.memberId);
         return saveAndAnnounce();
+      case "setConfig":
+        changeConfig(state, request.config, new Date());
+        await saveAndAnnounce();
+        sendChanges();
+        return null;
       default:
         throw new Error("この中継では使えない操作です。");
     }
@@ -176,14 +217,14 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       peer = { socket, deviceId: id, memberId: member.id, since, send };
       device.lastSeenAt = since;
       peers.add(peer);
-      send({ push: "welcome", member: toInfo(member), place: place() });
+      send({ push: "welcome", member: toInfo(member), place: place(), team: toTeam(state) });
       await store.save();
       await announce();
     }
 
     async function answer(request: RelayRequest): Promise<unknown> {
       if (request.type === "ping") return null;
-      if (peer) return handleAdmin(peer, request);
+      if (peer) return handleMember(peer, request);
       if (request.type !== "join" || hello?.kind !== "invite") throw new Error("先に参加してください。");
       const invite = state.invites.find(({ id, status }) => id === hello!.id && status === "pending");
       if (!invite) throw new Error("この招待コードは使えません。");
@@ -197,7 +238,9 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     socket.on("message", (data: Buffer, isBinary: boolean) =>
       receiving(async () => {
         lastHeard = Date.now();
-        if (!channel) return isBinary ? drop() : greet(data.toString("utf8"));
+        // 外したPCから、切る直前に届いていたものは受け付けない
+        if (socket.readyState !== socket.OPEN) return;
+        if (!channel) return isBinary || data.length > MAX_HELLO ? drop() : greet(data.toString("utf8"));
         const request = (await channel.open(new Uint8Array(data))) as RelayRequest;
         clearTimeout(helloTimer);
         if (!peer && hello?.kind === "device") await welcome(hello);
@@ -220,7 +263,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       store
         .save()
         .then(announce)
-        .catch((error: unknown) => console.error("保存できませんでした:", error));
+        .catch(() => {});
     });
   }
 
