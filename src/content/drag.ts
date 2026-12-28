@@ -10,15 +10,31 @@ interface DragHandlers {
   onDrop: () => void;
 }
 
+/** 中にあるボタンとスクロールバーは、つかむ場所にしない */
+function isControl(handle: HTMLElement, { target, clientX }: PointerEvent): boolean {
+  if (target !== handle) return target instanceof Element && target.closest("button") !== handle.closest("button");
+  const contentRight = handle.getBoundingClientRect().left + handle.clientLeft + handle.clientWidth;
+  return handle.scrollHeight > handle.clientHeight && clientX >= contentRight;
+}
+
 /** つかんで動かせるようにする。動かさずに離したときは、ふつうのクリックになる */
 export function makeDraggable(handle: HTMLElement, { onStart, onMove, onDrop }: DragHandlers): void {
   let from: Point | null = null;
   let moved = false;
+  let pointerId = 0;
   handle.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    from = { x: event.clientX, y: event.clientY };
     moved = false;
-    handle.setPointerCapture(event.pointerId);
+    if (event.button !== 0 || isControl(handle, event)) return;
+    from = { x: event.clientX, y: event.clientY };
+    pointerId = event.pointerId;
+    handle.setPointerCapture(pointerId);
+  });
+  handle.addEventListener("mousedown", (event) => {
+    if (!from || handle instanceof HTMLButtonElement) return;
+    // 動かすときに文字を選ばないようにする。ダブルクリックなら、文字を選んでコピーできる
+    if (event.detail <= 1) return event.preventDefault();
+    from = null;
+    handle.releasePointerCapture(pointerId);
   });
   handle.addEventListener("pointermove", (event) => {
     if (!from) return;

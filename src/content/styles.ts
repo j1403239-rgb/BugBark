@@ -69,8 +69,9 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
 }
 .balloon.draft { border-style: dashed; }
 .balloon.opened { visibility: hidden; }
-.balloon:active, .handle:active { cursor: grabbing; }
-.handle { margin: -14px -14px 0; padding: 14px 14px 4px; cursor: grab; touch-action: none; user-select: none; }
+.detail { cursor: grab; }
+.balloon:active, .detail:active { cursor: grabbing; }
+.handle { margin: -14px -14px 0; padding: 14px 14px 4px; touch-action: none; user-select: none; }
 .meta { font-size: 11px; color: var(--color); }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .tags:empty { display: none; }

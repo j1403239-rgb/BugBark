@@ -46,6 +46,10 @@ interface Bubble {
   tags: HTMLElement;
   /** 今の表示。印が1つも見えていなければ null */
   view: { mark: Box; balloon: Box } | null;
+  /** つかんで動かしている途中か */
+  grabbed: boolean;
+  /** 動かした位置を保存している途中の数 */
+  saving: number;
 }
 
 interface Detail {
@@ -58,7 +62,6 @@ interface Detail {
 export class Bubbles {
   private bubbles: Bubble[] = [];
   private detail: Detail | null = null;
-  private dragging = false;
   private resolving = false;
   private resolveAgain = false;
   /** 印と吹き出しをつなぐ線と、同じ指摘の印どうしをつなぐ線 */
@@ -79,18 +82,21 @@ export class Bubbles {
 
   /** 読んでいる途中や、動かしている途中か */
   get isBusy(): boolean {
-    return this.detail !== null || this.dragging || this.missingList.isOpen;
+    const isMoving = this.bubbles.some(({ grabbed, saving }) => grabbed || saving > 0);
+    return this.detail !== null || isMoving || this.missingList.isOpen;
   }
 
   /** 変わったものだけを作り直し、ほかの吹き出しをちらつかせない */
   async show(items: Posted[]): Promise<void> {
     this.closeDetail();
-    // つかんでいる吹き出しごと入れ替わると、離したことが伝わらない
-    this.dragging = false;
     const old = this.bubbles;
     this.bubbles = items.map((item) => {
       const previous = old.find(({ annotation }) => annotation.id === item.annotation.id);
       if (previous && isEqual(previous.source, item)) return previous;
+      if (previous && isEqual(withoutPosition(previous.source), withoutPosition(item))) {
+        // 位置だけなら作り直さない。離してすぐつかみ直しても、手から外れない
+        return Object.assign(previous, { source: item, annotation: item.annotation });
+      }
       const bubble = this.create(item);
       if (previous) takeOver(bubble, previous);
       this.marks.append(...bubble.spots.map(({ node }) => node));
@@ -170,6 +176,8 @@ export class Bubbles {
   closeDetail(): void {
     if (!this.detail) return;
     this.detail.card.remove();
+    // つかんだまま閉じると、離したことが伝わらない
+    this.detail.bubble.grabbed = false;
     this.detail.bubble.balloon.classList.remove("opened");
     this.detail = null;
     this.layer.outline([]);
@@ -191,7 +199,8 @@ export class Bubbles {
     const className = stage === "draft" ? "balloon draft" : "balloon";
     const balloon = h("button", { type: "button", className, hidden: true }, meta, excerpt, tags);
     setColor(balloon, color);
-    const bubble: Bubble = { source, annotation, spots: [], balloon, meta, tags, view: null };
+    const state = { view: null, grabbed: false, saving: 0 };
+    const bubble: Bubble = { source, annotation, spots: [], balloon, meta, tags, ...state };
     const toggle = () => {
       const wasOpen = this.detail?.bubble === bubble;
       this.closeDetail();
@@ -221,7 +230,7 @@ export class Bubbles {
     let before = bubble.annotation;
     makeDraggable(handle, {
       onStart: () => {
-        this.dragging = true;
+        bubble.grabbed = true;
         before = bubble.annotation;
         const { detail } = this;
         from = detail?.bubble === bubble ? detail.card.getBoundingClientRect() : (bubble.view?.balloon ?? null);
@@ -235,14 +244,20 @@ export class Bubbles {
         this.reposition();
       },
       onDrop: () => {
-        this.dragging = false;
+        bubble.grabbed = false;
         const { balloon } = bubble.annotation;
         if (!balloon || bubble.annotation === before) return;
-        this.handlers.onMoveBalloon(bubble.annotation, balloon).catch((error: unknown) => {
-          bubble.annotation = before;
-          this.reposition();
-          this.layer.notify(error instanceof Error ? error.message : "位置を保存できませんでした。");
-        });
+        bubble.saving++;
+        this.handlers
+          .onMoveBalloon(bubble.annotation, balloon)
+          .catch((error: unknown) => {
+            bubble.annotation = before;
+            this.reposition();
+            this.layer.notify(error instanceof Error ? error.message : "位置を保存できませんでした。");
+          })
+          .finally(() => {
+            bubble.saving--;
+          });
       },
     });
   }
@@ -269,7 +284,7 @@ export class Bubbles {
       actions,
     );
     close.addEventListener("click", () => this.closeDetail());
-    this.makeMovable(handle, bubble);
+    this.makeMovable(card, bubble);
     setColor(card, color);
 
     if (source.mine) {
@@ -300,6 +315,11 @@ export class Bubbles {
     placeAt(card, box);
     return box;
   }
+}
+
+/** 吹き出しを動かしただけの違いを、除いて比べるためのもの */
+function withoutPosition({ annotation, ...rest }: Posted): Posted {
+  return { ...rest, annotation: { ...annotation, balloon: null, updatedAt: "" } };
 }
 
 /** 指した場所が前と同じなら、見つけてある要素を引き継ぎ、探し直す間も表示を消さない */
