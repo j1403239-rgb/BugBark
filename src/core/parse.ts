@@ -1,7 +1,7 @@
 import { cleanInput, MAX_TARGETS } from "./annotation";
 import { toOrigin } from "./config";
 import { cleanPage } from "./page";
-import type { Annotation, Area, ImageInfo, Kind, PageKeys, PageRef, Point, SiblingLevel, Size, Target } from "./types";
+import type { Annotation, Area, ImageInfo, Kind, PageKeys, PageRef, Point, SiblingLevel, Size, Target, TextRange } from "./types";
 
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const HASH = /^sha256:[0-9a-f]{64}$/;
@@ -52,6 +52,7 @@ function target(raw: unknown): Target {
     size: size(item.size),
     offset: point(item.offset),
     area: nullable(item.area, area),
+    text: nullable(item.text, textRange),
     image: nullable(item.image, image),
     measured: { viewportWidth: number(measured.viewportWidth), os: nullable(measured.os, short) },
     siblings: list(item.siblings, 0, 100).map(sibling),
@@ -77,6 +78,17 @@ function image(raw: unknown): ImageInfo {
 
 function area(raw: unknown): Area {
   return { ...point(raw), ...size(raw) };
+}
+
+function textRange(raw: unknown): TextRange {
+  const { start, end, length, margin } = record(raw);
+  const { left, top, right, bottom } = record(margin);
+  return {
+    start: number(start),
+    end: number(end),
+    length: number(length),
+    margin: { left: number(left), top: number(top), right: number(right), bottom: number(bottom) },
+  };
 }
 
 function point(raw: unknown): Point {

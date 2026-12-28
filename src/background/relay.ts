@@ -5,7 +5,15 @@ import { type PortMessage, type PortRequest, RELAY_PORT } from "../relay-port";
 import { fromBase64 } from "../sync/bytes";
 import { type Connection, connectRelay, RefusedError, UnreachableError } from "../sync/client";
 import { decodeInvite, inviteId } from "../sync/invite";
-import type { Changes, Credentials, MemberInfo, Overview, RelayRequestType, Team } from "../sync/protocol";
+import {
+  type Changes,
+  type Credentials,
+  FORMAT,
+  type MemberInfo,
+  type Overview,
+  type RelayRequestType,
+  type Team,
+} from "../sync/protocol";
 import { changeBoard, onBoardChange, readBoard } from "./board";
 
 const KEY = "relay";
@@ -30,10 +38,13 @@ function publish(): void {
   for (const port of ports) port.postMessage({ snapshot: snapshot() } satisfies PortMessage);
 }
 
-function saveTeam(team: Team | undefined, me: MemberInfo): void {
-  if (!team) problem = OUTDATED;
+const saveTeam = (team: Team, me: MemberInfo) =>
+  changeBoard((board) => receiveTeam(board, { ...team, me })).catch(console.error);
+
+/** 前の版の中継は、形の版を伝えてこない */
+function checkFormat(format: number | undefined): void {
+  if (format === undefined || format < FORMAT) problem = OUTDATED;
   else if (problem === OUTDATED) problem = null;
-  if (team) changeBoard((board) => receiveTeam(board, { ...team, me })).catch(console.error);
 }
 
 const saveChanges = (changes: Changes) =>
@@ -46,7 +57,7 @@ function sendWaiting(): Promise<void> {
   sending = sending.then(async () => {
     const { outbox, team } = await readBoard();
     const current = connection;
-    if (!current || !team || Object.keys(outbox).length === 0) return;
+    if (!current || !team || problem === OUTDATED || Object.keys(outbox).length === 0) return;
     const { rejected } = await current.request("post", toPost(outbox));
     problem = rejected[0] ? `${rejected.length}件を共有できませんでした。${rejected[0].reason}` : null;
     await changeBoard((board) => settle(board, outbox, rejected));
@@ -107,7 +118,8 @@ async function attempt(): Promise<void> {
           publish();
         } else if (message.push === "welcome") {
           const { member, place } = message;
-          saveTeam(message.team, member);
+          checkFormat(message.format);
+          if (problem !== OUTDATED) saveTeam(message.team, member);
           store({ ...used, member, place }).then(() => connection && setState("online"), console.error);
         } else if (message.push === "team") {
           if (credentials) saveTeam(message.team, credentials.member);

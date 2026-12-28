@@ -1,20 +1,33 @@
 import { type Box, centerOf, clampToBox, pointBox, referenceBox, toBox, toPoint } from "../core/position";
-import type { Target } from "../core/types";
+import { placeText } from "../core/text";
+import type { Place } from "../core/types";
 
 /**
- * visible: 印を出せる。mark は指した場所の全体、shown はスクロール枠に隠れた分を除いた部分
+ * visible: 印を出せる。mark は指した場所の全体、shown はスクロール枠に隠れた分を除いた部分。
+ *   rest は、指した文が折り返して2つに分かれたときの、短いほう
  * offscreen: スクロールすれば見える
  * hidden: 閉じたメニューの中など、スクロールしても見えない
  */
 export type Placement =
-  | { status: "visible"; mark: Box; shown: Box }
+  | { status: "visible"; mark: Box; shown: Box; rest: Box | null }
   | { status: "offscreen" | "hidden" };
 
-/** 指した場所。囲んだ範囲か、1点（大きさ0） */
-export function boxOf(element: Element, { offset, area }: Pick<Target, "offset" | "area">): Box {
+/** 指した場所。要素は位置の基準にするだけで、枠は place のとおりに出す */
+export interface Mark {
+  element: Element;
+  place: Place;
+  /** place.text が指す、今の文字 */
+  ranges: Range[];
+}
+
+/** 指した場所の、今の範囲。1点なら大きさは0。折り返した文では2つになり、長いほうが先 */
+export function boxesOf({ element, place: { offset, area, text }, ranges }: Mark): [Box, Box?] {
+  const [first, second] = text ? placeText(ranges, text.margin) : [];
+  if (first && !area) return [pointBox(centerOf(first))];
+  if (first) return second && second.width > first.width ? [second, first] : [first, second];
   const reference = referenceBox(element);
-  if (area) return toBox(reference, area);
-  return pointBox(clampToBox(element.getBoundingClientRect(), toPoint(reference, offset)));
+  if (area) return [toBox(reference, area)];
+  return [pointBox(clampToBox(element.getBoundingClientRect(), toPoint(reference, offset)))];
 }
 
 const HIDDEN: Placement = { status: "hidden" };
@@ -26,14 +39,23 @@ const AXES = [
 ] as const;
 type Axis = (typeof AXES)[number];
 
-export function placeTarget(element: Element, target: Target): Placement {
+export function placeTarget(target: Mark): Placement {
+  const { element } = target;
   if (!isRendered(element)) return HIDDEN;
   const rect = element.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0 || isOutsidePage(rect)) return HIDDEN;
 
-  const mark = boxOf(element, target);
+  const [mark, rest] = boxesOf(target);
+  const placement = clip(element, rect, mark);
+  if (placement.status !== "visible" || !rest) return placement;
+  const other = clip(element, rect, rest);
+  return { ...placement, rest: other.status === "visible" ? other.shown : null };
+}
+
+/** スクロール枠などに隠れた分を切り取る */
+function clip(element: Element, rect: Box, mark: Box): Placement {
   // 要素からはみ出して囲んだ分は、見えているかどうかの判断に使わない
-  const core = target.area ? intersect(mark, rect) : mark;
+  const core = intersect(mark, rect);
   const shown = { ...mark };
   const screen = { left: 0, top: 0, width: innerWidth, height: innerHeight };
   let clipped = AXES.some((axis) => isOutside(core, screen, axis));
@@ -57,7 +79,7 @@ export function placeTarget(element: Element, target: Target): Placement {
       else clipped = true;
     }
   }
-  return clipped ? OFFSCREEN : { status: "visible", mark, shown };
+  return clipped ? OFFSCREEN : { status: "visible", mark, shown, rest: null };
 }
 
 function intersect(a: Box, b: Box): Box {

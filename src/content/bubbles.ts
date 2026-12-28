@@ -6,6 +6,7 @@ import { colorOf } from "../core/colors";
 import { isEqual } from "../core/equal";
 import { type Box, centerOf } from "../core/position";
 import { resolveTarget } from "../core/resolve";
+import { findRanges } from "../core/text";
 import type { Annotation, Posted, Resolution, Target } from "../core/types";
 import { describeWidthGap } from "../core/width";
 import { confirmButton } from "../ui/confirm";
@@ -15,7 +16,7 @@ import { hash } from "./api";
 import { makeDraggable } from "./drag";
 import { type Layer, moveTo, placeAt, screenSize, setColor, sizeOf } from "./layer";
 import { type MissingItem, MissingList } from "./missing";
-import { type Placement, placeTarget } from "./placement";
+import { type Mark, type Placement, placeTarget } from "./placement";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -28,10 +29,14 @@ type Status = Placement["status"] | Exclude<Resolution["status"], "found">;
 interface Spot {
   target: Target;
   element: Element | null;
+  /** 指した文字。文字を指していないか、見つからなければ空 */
+  ranges: Range[];
   status: Status;
   changes: Change[];
   missingSince: number | null;
   node: HTMLElement;
+  /** 指した文が折り返して分かれたときの、残りの枠 */
+  rest: HTMLElement;
 }
 
 interface Bubble {
@@ -43,6 +48,9 @@ interface Bubble {
   /** 文字の入った吹き出し。見えている最初の印から線を伸ばしてつなぐ */
   balloon: HTMLButtonElement;
   meta: HTMLElement;
+  excerpt: HTMLElement;
+  /** 「続きを読む」。コメントが長いときだけ出す */
+  more: HTMLElement;
   tags: HTMLElement;
   /** 今の表示。印が1つも見えていなければ null */
   view: { mark: Box; balloon: Box } | null;
@@ -131,7 +139,10 @@ export class Bubbles {
   /** 位置を調べる処理と、画面を書き換える処理を分けて、何度もページの配置を計算させない */
   reposition(): void {
     const placements = this.bubbles.map(({ spots }) =>
-      spots.map(({ element, target }) => element && placeTarget(element, target)),
+      spots.map((spot) => {
+        const mark = toMark(spot);
+        return mark && placeTarget(mark);
+      }),
     );
     const visible = this.bubbles.map((bubble, i) => {
       const found = bubble.spots.flatMap((spot, j) => {
@@ -141,11 +152,17 @@ export class Bubbles {
         spot.node.hidden = placement?.status !== "visible";
         if (placement?.status !== "visible") return [];
         moveTo(spot.node, placement.shown);
+        spot.rest.hidden = !placement.rest;
+        if (placement.rest) moveTo(spot.rest, placement.rest);
         return [placement];
       });
       updateText(bubble);
       bubble.balloon.hidden = found.length === 0;
       return found;
+    });
+    const isLong = this.bubbles.map(({ excerpt }) => excerpt.scrollHeight > excerpt.clientHeight + 1);
+    this.bubbles.forEach(({ more }, i) => {
+      more.hidden = !isLong[i];
     });
     const sizes = this.bubbles.map(({ balloon }) => sizeOf(balloon));
 
@@ -195,11 +212,13 @@ export class Bubbles {
     const meta = h("span", { className: "meta" });
     const tags = h("span", { className: "tags" });
     const excerpt = h("span", { className: "excerpt" }, comment);
+    // 吹き出し全体が1つのボタンなので、どこを押しても全文が開く
+    const more = h("span", { className: "more", hidden: true }, "続きを読む");
     const className = stage === "draft" ? "balloon draft" : "balloon";
-    const balloon = h("button", { type: "button", className, hidden: true }, meta, excerpt, tags);
+    const balloon = h("button", { type: "button", className, hidden: true }, meta, excerpt, more, tags);
     setColor(balloon, color);
     const state = { view: null, grabbed: false, saving: 0 };
-    const bubble: Bubble = { source, annotation, spots: [], balloon, meta, tags, ...state };
+    const bubble: Bubble = { source, annotation, spots: [], balloon, meta, excerpt, more, tags, ...state };
     const toggle = () => {
       const wasOpen = this.detail?.bubble === bubble;
       this.closeDetail();
@@ -211,14 +230,16 @@ export class Bubbles {
       const dot = h("button", { type: "button", className: "dot" }, numbered && String(i + 1));
       dot.ariaLabel = `${numbered ? `${i + 1}番の対象: ` : ""}${comment}`;
       dot.addEventListener("click", toggle);
+      const rest = h("div", { className: "area", hidden: true });
       const node = h(
         "div",
         { className: `bubble${numbered ? " numbered" : ""}${target.area ? " area" : ""}`, hidden: true },
         // 囲みは枠で場所が分かるので、番号が要るときだけ丸を付ける
         (numbered || !target.area) && dot,
+        rest,
       );
       setColor(node, color);
-      return { target, element: null, status: "notFound", changes: [], missingSince: null, node };
+      return { target, element: null, ranges: [], status: "notFound", changes: [], missingSince: null, node, rest };
     });
     return bubble;
   }
@@ -324,8 +345,8 @@ function takeOver(bubble: Bubble, previous: Bubble): void {
   bubble.spots.forEach((spot, i) => {
     const known = previous.spots[i];
     if (!known || !isEqual(known.target, spot.target)) return;
-    const { element, status, changes, missingSince } = known;
-    Object.assign(spot, { element, status, changes, missingSince });
+    const { element, ranges, status, changes, missingSince } = known;
+    Object.assign(spot, { element, ranges, status, changes, missingSince });
   });
 }
 
@@ -342,6 +363,7 @@ async function locate(spot: Spot): Promise<void> {
   const result = await resolveTarget(spot.target, document, hash);
   if (result.status !== "found") {
     spot.element = null;
+    spot.ranges = [];
     spot.status = result.status;
     spot.changes = [];
     return;
@@ -359,6 +381,11 @@ async function locate(spot: Spot): Promise<void> {
         )
       : [];
   spot.element = result.element;
+  spot.ranges = spot.target.text ? findRanges(result.element, spot.target.text) : [];
+}
+
+function toMark({ element, target, ranges }: Spot): Mark | null {
+  return element && { element, place: target, ranges };
 }
 
 function isMissing({ status }: Spot): boolean {
@@ -369,7 +396,7 @@ function toLocated({ source, annotation, spots }: Bubble): Located {
   return {
     ...source,
     annotation,
-    marks: spots.map(({ element, target }) => element && { element, place: target }),
+    marks: spots.map(toMark),
     missing: spots.flatMap((spot, i) => (isMissing(spot) ? [i] : [])),
   };
 }

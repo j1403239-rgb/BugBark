@@ -1,11 +1,11 @@
 import { HOST_TAG, siblingsOf } from "./host";
 import { buildSelectors } from "./selectors";
-import type { Hasher, SiblingLevel, Size, Target } from "./types";
+import type { Hasher, Place, SiblingLevel, Size, Target } from "./types";
 
 /** 人が文字を入れる場所。ここの文字は、ハッシュにもしない */
 const EDITABLE =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]';
-const IGNORED = `${EDITABLE}, script, style, noscript, template, ${HOST_TAG}`;
+export const IGNORED = `${EDITABLE}, script, style, noscript, template, ${HOST_TAG}`;
 
 /** これより長い文字は「まとまり」とみなし、見出しか書き出しだけを比べる */
 const LONG_TEXT = 300;
@@ -101,7 +101,7 @@ export function readImageSource(image: HTMLImageElement): string | null {
 /** 対象の要素の手がかりを作る。ページが変わる前に読み終えるよう、ハッシュの計算は最後にまとめて行う */
 export async function describeTarget(
   element: Element,
-  place: Pick<Target, "offset" | "area">,
+  place: Place,
   size: Size,
   measured: Target["measured"],
   hash: Hasher,
@@ -122,6 +122,7 @@ export async function describeTarget(
     size,
     offset: place.offset,
     area: place.area,
+    text: place.text,
     image: naturalSize && { srcHash, naturalSize },
     measured,
     siblings: levels.map(

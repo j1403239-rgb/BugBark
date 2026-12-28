@@ -52,6 +52,17 @@ export interface ImageInfo {
   naturalSize: Size;
 }
 
+/** 指した文字が、要素の中の何文字目から何文字目か。数えるだけで、文字そのものは保存しない */
+export interface TextRange {
+  start: number;
+  /** この番号の手前まで */
+  end: number;
+  /** 指したときの、要素全体の文字数。文字が増えたり減ったりしたことを見分ける */
+  length: number;
+  /** 文字の端から枠までの間。文字の高さを1とする */
+  margin: { left: number; top: number; right: number; bottom: number };
+}
+
 export interface Target {
   /** 確かな順。" > " を含むものは、並び順に頼った手がかり */
   selectors: string[];
@@ -62,11 +73,16 @@ export interface Target {
   offset: Ratio;
   /** 囲まずに、1点を指したときは null */
   area: Area | null;
+  /** 文字を指していなければ null */
+  text: TextRange | null;
   image: ImageInfo | null;
   siblings: SiblingLevel[];
   /** size を測ったときの画面。大きさの変化は、同じ条件のときだけ比べる */
   measured: { viewportWidth: number; os: string | null };
 }
+
+/** 要素の中の、どこを指しているか */
+export type Place = Pick<Target, "offset" | "area" | "text">;
 
 export interface AnnotationInput {
   kind: Kind;

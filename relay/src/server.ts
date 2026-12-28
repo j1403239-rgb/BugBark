@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { type WebSocket, WebSocketServer } from "ws";
 import { type Channel, createEphemeral, createQueue, type Hello, openChannel } from "../../src/sync/channel";
 import {
+  FORMAT,
   MAX_MESSAGE,
   type Overview,
   type Refusal,
@@ -217,7 +218,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       peer = { socket, deviceId: id, memberId: member.id, since, send };
       device.lastSeenAt = since;
       peers.add(peer);
-      send({ push: "welcome", member: toInfo(member), place: place(), team: toTeam(state) });
+      send({ push: "welcome", member: toInfo(member), place: place(), team: toTeam(state), format: FORMAT });
       await store.save();
       await announce();
     }

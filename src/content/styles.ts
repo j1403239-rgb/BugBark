@@ -81,7 +81,11 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
   padding: 0 6px; border-radius: 4px; background: #1f2328; color: #fff;
   font-size: 11px; white-space: nowrap;
 }
-.excerpt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.excerpt {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.more { color: var(--color); font-size: 12px; text-decoration: underline; }
 
 .card {
   width: 300px; max-height: calc(100vh - 24px); overflow: auto; padding: 14px;

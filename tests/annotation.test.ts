@@ -17,6 +17,7 @@ const target: Target = {
   size: { width: 200.4, height: 48 },
   offset: { x: 0.5, y: 0.5 },
   area: null,
+  text: null,
   image: null,
   siblings: [],
   measured: { viewportWidth: 1440, os: "Windows" },

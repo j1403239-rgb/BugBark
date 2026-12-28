@@ -8,7 +8,7 @@ export interface Box {
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-const round = (value: number) => Math.round(value * 10000) / 10000;
+export const round = (value: number) => Math.round(value * 10000) / 10000;
 
 export function toRatio(box: Box, point: Point): Ratio {
   return {

@@ -11,7 +11,7 @@ const $ = (selector: string) => document.querySelector(selector)!;
 const pin = (element: Element) =>
   describeTarget(
     element,
-    { offset: { x: 0.5, y: 0.5 }, area: null },
+    { offset: { x: 0.5, y: 0.5 }, area: null, text: null },
     { width: 1, height: 1 },
     { viewportWidth: 1000, os: "Windows" },
     hash,

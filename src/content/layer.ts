@@ -2,8 +2,7 @@ import { HOST_TAG } from "../core/host";
 import type { Box } from "../core/position";
 import type { Size } from "../core/types";
 import { h } from "../ui/dom";
-import { boxOf } from "./placement";
-import type { Mark } from "./selection";
+import { boxesOf, type Mark } from "./placement";
 import { STYLES } from "./styles";
 
 declare const __SHADOW_MODE__: ShadowRootMode;
@@ -113,7 +112,7 @@ function updateFrame({ node, mark }: Frame): void {
   const size = mark && sizeOf(mark.element);
   node.hidden = !size?.width || !size.height;
   if (!mark || node.hidden) return;
-  const box = boxOf(mark.element, mark.place);
+  const [box] = boxesOf(mark);
   // 番号の札は要素の文字を隠さないよう枠の上に出す。上に余裕がなければ中に入れる
   node.classList.toggle("at-top", box.top < 20);
   moveTo(node, box);

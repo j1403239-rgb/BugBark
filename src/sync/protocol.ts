@@ -5,6 +5,12 @@ export const DEFAULT_PORT = 47800;
 /** 1回に送れる大きさ（バイト） */
 export const MAX_MESSAGE = 8 * 1024 * 1024;
 
+/**
+ * 指摘の形の版。項目を足したら上げる。
+ * 古い中継は知らない項目を捨ててしまうので、そのまま送らず、中継を新しくしてもらう。
+ */
+export const FORMAT = 2;
+
 /** この間隔で合図を送り合い、つながっていることを確かめる。拡張機能が休止しないためにも要る */
 export const PING_INTERVAL = 20_000;
 /** これだけ何も届かなければ、切れたとみなす */
@@ -119,7 +125,7 @@ export type RelayRequest = {
 export type RelayMessage =
   | { re: number; ok: true; value: unknown }
   | { re: number; ok: false; error: string }
-  | { push: "welcome"; member: MemberInfo; place: RelayPlace; team: Team }
+  | { push: "welcome"; member: MemberInfo; place: RelayPlace; team: Team; format: number }
   | { push: "team"; team: Team }
   | { push: "changes"; changes: Changes }
   | { push: "overview"; overview: Overview };

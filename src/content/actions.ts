@@ -1,6 +1,6 @@
 import type { Box } from "../core/position";
 import type { Annotation, Point, Posted } from "../core/types";
-import type { Mark } from "./selection";
+import type { Mark } from "./placement";
 
 /** 1件の指摘と、指した場所が今のページで見つかっているか */
 export interface Located extends Posted {

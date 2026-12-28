@@ -1,14 +1,11 @@
 import { currentEnvironment } from "../core/browser";
 import { describeTarget } from "../core/fingerprint";
 import { type Box, centerOf, pointBox, referenceBox, similarity, toArea, toRatio } from "../core/position";
+import { findRanges, recordText } from "../core/text";
 import type { Target } from "../core/types";
 import { hash } from "./api";
+import type { Mark } from "./placement";
 
-/** 指した場所。要素は位置の基準にするだけで、枠は place のとおりに出す */
-export interface Mark {
-  element: Element;
-  place: Pick<Target, "offset" | "area">;
-}
 
 /** 選んだ場所と、その手がかり（計算が終わるのを待たずに入力を始められるようにする） */
 export interface Selection {
@@ -25,6 +22,7 @@ export function select(element: Element, drawn: Box): Selection {
   const place = {
     offset: toRatio(reference, centerOf(drawn)),
     area: drawn.width > 0 ? toArea(reference, drawn) : null,
+    text: recordText(element, drawn),
   };
   const target = describeTarget(
     element,
@@ -34,7 +32,7 @@ export function select(element: Element, drawn: Box): Selection {
     hash,
   );
   target.catch(() => {});
-  return { target, mark: { element, place } };
+  return { target, mark: { element, place, ranges: place.text ? findRanges(element, place.text) : [] } };
 }
 
 export const selectPoint = (element: Element, x: number, y: number) => select(element, pointBox({ x, y }));

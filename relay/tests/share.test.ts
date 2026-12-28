@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { nextTime } from "../../src/core/annotation";
 import { parseConfig } from "../../src/core/config";
 import type { Annotation } from "../../src/core/types";
-import type { Changes } from "../../src/sync/protocol";
+import { type Changes, FORMAT } from "../../src/sync/protocol";
 import { sample } from "../../tests/samples";
 import { Store } from "../src/store";
 import { type Client, connect, redeem, start, team, until } from "./helpers";
@@ -63,6 +63,7 @@ describe("指摘の共有", () => {
     const { hanako } = await pair();
     const welcome = hanako.pushes.find((message) => message.push === "welcome")!;
     const { members } = welcome.team;
+    expect(welcome.format).toBe(FORMAT);
     expect(members.map(({ name }) => name)).toEqual(["管理者", "花子"]);
     expect(new Set(members.map(({ color }) => color)).size).toBe(2);
   });

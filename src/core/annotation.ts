@@ -49,6 +49,7 @@ export function upgradeAnnotation(stored: Annotation & { target?: Target }): Ann
     targets: targets.map((item) => ({
       ...item,
       area: item.area ?? null,
+      text: item.text ?? null,
       measured: item.measured ?? measured,
     })),
   };
@@ -141,6 +142,17 @@ function pickTarget(target: Target): Target {
       y: target.area.y,
       width: target.area.width,
       height: target.area.height,
+    },
+    text: target.text && {
+      start: target.text.start,
+      end: target.text.end,
+      length: target.text.length,
+      margin: {
+        left: target.text.margin.left,
+        top: target.text.margin.top,
+        right: target.text.margin.right,
+        bottom: target.text.margin.bottom,
+      },
     },
     image: target.image && {
       srcHash: target.image.srcHash,

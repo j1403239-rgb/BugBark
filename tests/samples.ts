@@ -7,6 +7,7 @@ export const target: Target = {
   size: { width: 200, height: 48 },
   offset: { x: 0.5, y: 0.5 },
   area: null,
+  text: null,
   image: null,
   measured: { viewportWidth: 1440, os: "Windows" },
   siblings: [{ depth: 0, index: 1, count: 2, selfHash: null, prevHash: `sha256:${"1".repeat(64)}`, nextHash: null }],

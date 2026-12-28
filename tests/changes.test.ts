@@ -9,7 +9,7 @@ const $ = (selector: string) => document.querySelector(selector)!;
 const size = { width: 200, height: 48 };
 const windows = { viewportWidth: 1440, os: "Windows" };
 const pin = (element: Element, measured: { viewportWidth: number; os: string | null } = windows) =>
-  describeTarget(element, { offset: { x: 0.5, y: 0.5 }, area: null }, size, measured, hash);
+  describeTarget(element, { offset: { x: 0.5, y: 0.5 }, area: null, text: null }, size, measured, hash);
 
 beforeEach(() => {
   document.body.innerHTML = `<button>購入</button><img src="/a.png?sig=1">`;

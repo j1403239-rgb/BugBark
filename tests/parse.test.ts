@@ -6,13 +6,14 @@ import { sample, target } from "./samples";
 
 const keys = { query: ["id"], hashRoute: true };
 const area = { x: -0.1, y: 0, width: 1.2, height: 1 };
+const text = { start: 8, end: 12, length: 21, margin: { left: 0.1, top: 0.1, right: 0.1, bottom: -0.2 } };
 
 describe("届いた指摘の検査", () => {
   it("正しい形なら、そのまま通す", () => {
     const annotation = sample("a", {
       steps: "押す",
       balloon: { x: 1, y: -2 },
-      targets: [{ ...target, area, image: { srcHash: null, naturalSize: { width: 1, height: 2 } } }],
+      targets: [{ ...target, area, text, image: { srcHash: null, naturalSize: { width: 1, height: 2 } } }],
     });
     expect(parseAnnotation(annotation, keys)).toEqual(annotation);
   });
@@ -36,6 +37,7 @@ describe("届いた指摘の検査", () => {
     ["ページ", { page: { origin: "javascript:alert(1)", path: "/", query: null, hashPath: null } }],
     ["要素", { targets: [] }],
     ["生の文字", { targets: [{ ...target, textHash: "山田太郎" }] }],
+    ["文字の番号", { targets: [{ ...target, text: { ...text, start: "山田太郎" } }] }],
     ["数", { balloon: { x: "1", y: 0 } }],
   ])("%sがおかしいものは断る", (_, changes) => {
     expect(() => parseAnnotation({ ...sample("a"), ...changes }, keys)).toThrow();
