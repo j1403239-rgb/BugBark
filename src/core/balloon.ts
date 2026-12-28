@@ -74,7 +74,7 @@ export function connect(a: Box, b: Box): [Point, Point] | null {
 
 /** 角の丸い箱の縁で、point にいちばん近いところ */
 function nearest({ left, top, width, height }: Box, point: Point): Point {
-  const radius = Math.min(CORNER, width / 2, height / 2);
+  const radius = Math.min(CORNER, width / 4, height / 4);
   const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
   const core = {
     x: clamp(point.x, left + radius, left + width - radius),

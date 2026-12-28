@@ -10,6 +10,13 @@ export type Placement =
   | { status: "visible"; mark: Box; shown: Box }
   | { status: "offscreen" | "hidden" };
 
+/** 指した場所。囲んだ範囲か、1点（大きさ0） */
+export function boxOf(element: Element, { offset, area }: Pick<Target, "offset" | "area">): Box {
+  const reference = referenceBox(element);
+  if (area) return toBox(reference, area);
+  return pointBox(clampToBox(element.getBoundingClientRect(), toPoint(reference, offset)));
+}
+
 const HIDDEN: Placement = { status: "hidden" };
 const OFFSCREEN: Placement = { status: "offscreen" };
 
@@ -24,10 +31,7 @@ export function placeTarget(element: Element, target: Target): Placement {
   const rect = element.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0 || isOutsidePage(rect)) return HIDDEN;
 
-  const reference = referenceBox(element);
-  const mark = target.area
-    ? toBox(reference, target.area)
-    : pointBox(clampToBox(rect, toPoint(reference, target.offset)));
+  const mark = boxOf(element, target);
   // 要素からはみ出して囲んだ分は、見えているかどうかの判断に使わない
   const core = target.area ? intersect(mark, rect) : mark;
   const shown = { ...mark };

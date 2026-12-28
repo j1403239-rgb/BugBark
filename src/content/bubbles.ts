@@ -180,7 +180,6 @@ export class Bubbles {
     this.detail.bubble.grabbed = false;
     this.detail.bubble.balloon.classList.remove("opened");
     this.detail = null;
-    this.layer.outline([]);
     this.reposition();
   }
 
@@ -300,8 +299,6 @@ export class Bubbles {
     this.detail = { bubble, card, moved: false };
     bubble.balloon.classList.add("opened");
     this.layer.root.append(card);
-    // 囲みは枠が出ているので、1点を指したものだけ要素を囲む
-    this.layer.outline(toLocated(bubble).marks.map((mark) => (mark?.area ? null : mark)), color);
     this.reposition();
   }
 
@@ -372,7 +369,7 @@ function toLocated({ source, annotation, spots }: Bubble): Located {
   return {
     ...source,
     annotation,
-    marks: spots.map(({ element, target }) => element && { element, area: target.area }),
+    marks: spots.map(({ element, target }) => element && { element, place: target }),
     missing: spots.flatMap((spot, i) => (isMissing(spot) ? [i] : [])),
   };
 }

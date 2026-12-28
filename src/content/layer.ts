@@ -1,7 +1,8 @@
 import { HOST_TAG } from "../core/host";
-import { type Box, referenceBox, toBox } from "../core/position";
+import type { Box } from "../core/position";
 import type { Size } from "../core/types";
 import { h } from "../ui/dom";
+import { boxOf } from "./placement";
 import type { Mark } from "./selection";
 import { STYLES } from "./styles";
 
@@ -17,7 +18,6 @@ const PRIVATE_EVENTS = [
 export class Layer {
   readonly host = document.createElement(HOST_TAG);
   readonly root = this.host.attachShadow({ mode: __SHADOW_MODE__ });
-  private readonly hovered: Frame = createFrame();
   private selected: Frame[] = [];
   private notice: HTMLElement | null = null;
   /** 開いている順に並べた、ページを覆うポップアップ */
@@ -27,7 +27,6 @@ export class Layer {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(STYLES);
     this.root.adoptedStyleSheets = [sheet];
-    this.root.append(this.hovered.node);
     for (const type of PRIVATE_EVENTS) {
       this.root.addEventListener(type, (event) => event.stopPropagation());
     }
@@ -84,18 +83,11 @@ export class Layer {
     if (active instanceof HTMLElement) active.focus();
   }
 
-  /** マウスの下にある要素を囲む */
-  hover(element: Element | null): void {
-    this.hovered.mark = element && { element, area: null };
-    updateFrame(this.hovered);
-  }
-
-  /** 選んだ場所を囲む。2つ以上なら番号を付ける。見つからないものは番号だけ飛ばす */
-  outline(marks: (Mark | null)[], color?: string): void {
+  /** 選んだ場所を、囲んだとおりの枠か、点で示す。2つ以上なら番号を付ける。見つからないものは番号だけ飛ばす */
+  outline(marks: (Mark | null)[]): void {
     for (const frame of this.selected) frame.node.remove();
     this.selected = marks.map((mark, i) => {
       const frame = createFrame(mark);
-      if (color) setColor(frame.node, color);
       if (marks.length > 1) frame.node.dataset.number = String(i + 1);
       return frame;
     });
@@ -104,7 +96,7 @@ export class Layer {
   }
 
   updateOutline(): void {
-    for (const frame of [this.hovered, ...this.selected]) updateFrame(frame);
+    for (const frame of this.selected) updateFrame(frame);
   }
 }
 
@@ -113,21 +105,18 @@ interface Frame {
   mark: Mark | null;
 }
 
-function createFrame(mark: Mark | null = null): Frame {
-  return { node: h("div", { className: mark?.area ? "highlight area" : "highlight", hidden: true }), mark };
+function createFrame(mark: Mark | null): Frame {
+  return { node: h("div", { className: mark?.place.area ? "selected area" : "selected point", hidden: true }), mark };
 }
 
 function updateFrame({ node, mark }: Frame): void {
-  const box = mark?.element.isConnected ? boxOf(mark) : null;
-  node.hidden = !box?.width || !box.height;
-  if (!box) return;
+  const size = mark && sizeOf(mark.element);
+  node.hidden = !size?.width || !size.height;
+  if (!mark || node.hidden) return;
+  const box = boxOf(mark.element, mark.place);
   // 番号の札は要素の文字を隠さないよう枠の上に出す。上に余裕がなければ中に入れる
   node.classList.toggle("at-top", box.top < 20);
   moveTo(node, box);
-}
-
-function boxOf({ element, area }: Mark): Box {
-  return area ? toBox(referenceBox(element), area) : element.getBoundingClientRect();
 }
 
 export function moveTo(node: HTMLElement, { left, top, width, height }: Box): void {
@@ -146,7 +135,7 @@ export function setColor(node: HTMLElement | SVGElement, color: string): void {
 
 export const screenSize = (): Size => ({ width: innerWidth, height: innerHeight });
 
-export function sizeOf(node: HTMLElement): Size {
+export function sizeOf(node: Element): Size {
   const { width, height } = node.getBoundingClientRect();
   return { width, height };
 }

@@ -15,28 +15,27 @@ export const STYLES = `
 [hidden] { display: none !important; }
 
 .curtain, .dot, .balloon, .card, .missing-toggle { pointer-events: auto; }
-.curtain, .guide, .highlight, .area, .card, .bubble, .balloon, .lines, .missing-toggle {
+.curtain, .guide, .selected, .area, .card, .bubble, .balloon, .lines, .missing-toggle {
   position: fixed;
   font: 13px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
   color: #1f2328;
 }
-.highlight, .area, .bubble, .balloon, .card, .lines line { --color: ${COLORS[0]}; }
+.selected, .area, .bubble, .balloon, .card, .lines line { --color: ${COLORS[0]}; }
 .curtain { inset: 0; cursor: crosshair; touch-action: none; }
 .guide {
   top: 16px; left: 50%; transform: translateX(-50%);
   padding: 8px 16px; border-radius: 999px;
   background: #1f2328; color: #fff; white-space: nowrap;
 }
-.highlight { border: 2px solid var(--color); border-radius: 3px; background: color-mix(in srgb, var(--color) 14%, transparent); }
 
-.highlight[data-number]::before {
+.area[data-number]::before {
   content: attr(data-number);
   position: absolute; left: -2px; bottom: 100%; min-width: 18px; padding: 0 4px;
   border-radius: 3px 3px 0 0; background: var(--color); color: #fff;
   font-size: 11px; line-height: 18px; text-align: center;
 }
 
-.highlight.at-top[data-number]::before { bottom: auto; top: -2px; border-radius: 3px 0 3px 0; }
+.area.at-top[data-number]::before { bottom: auto; top: -2px; border-radius: 3px 0 3px 0; }
 
 button, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -46,18 +45,21 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
 
 /* 囲んだ範囲。下のページはそのまま操作できる */
 .area {
-  border: 2px dashed var(--color); border-radius: ${CORNER}px; background: color-mix(in srgb, var(--color) 6%, transparent);
+  /* 数文字だけの小さい囲みも、四角形に見えるようにする */
+  border: 2px dashed var(--color); border-radius: min(${CORNER}px, 25%); background: color-mix(in srgb, var(--color) 6%, transparent);
   box-shadow: 0 0 0 1px rgb(255 255 255 / .6);
 }
-.dot {
+.dot, .point::after {
   position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; padding: 0;
   border: 2px solid #fff; border-radius: 50%; background: var(--color);
   box-shadow: 0 0 0 1px rgb(0 0 0 / .3);
 }
-.numbered .dot {
+.point::after { content: ""; }
+.numbered .dot, .point[data-number]::after {
   left: -10px; top: -10px; width: 20px; height: 20px;
   color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; text-align: center;
 }
+.point[data-number]::after { content: attr(data-number); }
 .lines { inset: 0; width: 100%; height: 100%; }
 .lines line { stroke: var(--color); stroke-width: 2; }
 .lines .link { stroke-dasharray: 6 4; }
@@ -86,8 +88,9 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
   border: 1px solid #d0d7de; border-radius: 12px; background: #fff;
   box-shadow: 0 8px 28px rgb(0 0 0 / .22);
 }
-.form { display: grid; gap: 10px; }
+.form { display: grid; gap: 10px; width: fit-content; min-width: 300px; max-width: calc(100vw - 16px); }
 .form label { display: grid; gap: 3px; }
+.form, .form label, .bug-fields { grid-template-columns: minmax(0, 1fr); }
 .target-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .targets { display: flex; gap: 6px; flex-wrap: wrap; }
 .target {
@@ -108,8 +111,10 @@ legend { padding: 0 0 3px; }
 }
 .kinds input:checked + span { border-color: #1f2328; background: #1f2328; color: #fff; }
 textarea {
-  width: 100%; padding: 6px 8px; border: 1px solid #8c959f; border-radius: 6px;
-  background: #fff; resize: vertical;
+  /* 1つを横に広げると、入力欄全体が広がり、ほかの欄もそろう */
+  width: 270px; min-width: 100%; max-width: 100%; min-height: 34px;
+  padding: 6px 8px; border: 1px solid #8c959f; border-radius: 6px;
+  background: #fff; resize: both;
 }
 .bug-fields { display: grid; gap: 10px; }
 .problem { margin: 0; color: #b91c1c; }

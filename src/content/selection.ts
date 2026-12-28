@@ -1,13 +1,13 @@
 import { currentEnvironment } from "../core/browser";
 import { describeTarget } from "../core/fingerprint";
 import { type Box, centerOf, pointBox, referenceBox, similarity, toArea, toRatio } from "../core/position";
-import type { Area, Target } from "../core/types";
+import type { Target } from "../core/types";
 import { hash } from "./api";
 
-/** 指した要素。area は、囲まずに1点を指したときは null */
+/** 指した場所。要素は位置の基準にするだけで、枠は place のとおりに出す */
 export interface Mark {
   element: Element;
-  area: Area | null;
+  place: Pick<Target, "offset" | "area">;
 }
 
 /** 選んだ場所と、その手がかり（計算が終わるのを待たずに入力を始められるようにする） */
@@ -22,16 +22,19 @@ export function select(element: Element, drawn: Box): Selection {
   const { width, height } = element.getBoundingClientRect();
   const { viewport, os } = currentEnvironment();
   const reference = referenceBox(element);
-  const area = drawn.width > 0 ? toArea(reference, drawn) : null;
+  const place = {
+    offset: toRatio(reference, centerOf(drawn)),
+    area: drawn.width > 0 ? toArea(reference, drawn) : null,
+  };
   const target = describeTarget(
     element,
-    { offset: toRatio(reference, centerOf(drawn)), area },
+    place,
     { width, height },
     { viewportWidth: viewport.width, os },
     hash,
   );
   target.catch(() => {});
-  return { target, mark: { element, area } };
+  return { target, mark: { element, place } };
 }
 
 export const selectPoint = (element: Element, x: number, y: number) => select(element, pointBox({ x, y }));

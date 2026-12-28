@@ -1,5 +1,6 @@
 import { findInputProblem, KIND_LABELS, KINDS } from "../core/annotation";
 import { placeForm } from "../core/balloon";
+import { isEqual } from "../core/equal";
 import { type Box, pointBox } from "../core/position";
 import type { AnnotationInput, Kind } from "../core/types";
 import { h } from "../ui/dom";
@@ -128,6 +129,14 @@ export class Form {
       this.arrange();
     };
 
+    // 角をつかんで広げたら、離したときに、画面からはみ出さず指した場所も隠さない位置に置き直す
+    card.addEventListener("pointerdown", () => {
+      const before = sizeOf(card);
+      const settle = () => {
+        if (!isEqual(sizeOf(card), before)) this.arrange();
+      };
+      window.addEventListener("pointerup", settle, { capture: true, once: true });
+    });
     for (const radio of radios) radio.addEventListener("change", refresh);
     // 直し始めたら、前のエラーは消す
     card.addEventListener("input", () => {

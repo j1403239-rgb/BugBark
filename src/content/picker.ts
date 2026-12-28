@@ -13,8 +13,15 @@ interface PickOptions {
   onCancel?: () => void;
 }
 
-/** これより小さい囲みは、引き損ねとみなす */
-const MIN_SIZE = 10;
+/** 文字を横になぞっただけでも枠が見えるように、足りない分は広げる */
+const MIN_SIZE = 14;
+
+/** from から to まで引いた四角形。ページの要素には合わせず、引いたとおりにする */
+function draw(from: Point, to: Point): Box {
+  const width = Math.max(Math.abs(to.x - from.x), MIN_SIZE);
+  const height = Math.max(Math.abs(to.y - from.y), MIN_SIZE);
+  return { left: (from.x + to.x - width) / 2, top: (from.y + to.y - height) / 2, width, height };
+}
 
 /**
  * 指摘する場所を選ぶ。クリックなら1点、ドラッグなら囲んだ範囲になる。
@@ -40,18 +47,12 @@ export class Picker {
 
     const drawnTo = ({ clientX: x, clientY: y }: MouseEvent): Box | null => {
       if (!from || Math.hypot(x - from.x, y - from.y) < DRAG_START) return null;
-      return {
-        left: Math.min(from.x, x),
-        top: Math.min(from.y, y),
-        width: Math.abs(x - from.x),
-        height: Math.abs(y - from.y),
-      };
+      return draw(from, { x, y });
     };
     const onMove = (event: PointerEvent) => {
       const drawn = drawnTo(event);
       frame.hidden = !drawn;
       if (drawn) moveTo(frame, drawn);
-      this.layer.hover(drawn ? null : this.elementAt(event.clientX, event.clientY));
     };
     // ページのポップアップは、外側を押し終えると閉じることがある。閉じる前の、押した瞬間に記録する
     const onDown = (event: PointerEvent) => {
@@ -70,8 +71,7 @@ export class Picker {
       from = null;
       frame.hidden = true;
       if (!drawn) return;
-      const isDrawn = drawn.width >= MIN_SIZE && drawn.height >= MIN_SIZE;
-      const element = isDrawn ? findAnchor(drawn, (x, y) => this.elementAt(x, y)) : null;
+      const element = findAnchor(drawn, (x, y) => this.elementAt(x, y));
       picked = element && { selection: select(element, drawn), at: drawn };
     };
     const onClick = (event: MouseEvent) => {
@@ -92,7 +92,6 @@ export class Picker {
       curtain.remove();
       guide.remove();
       frame.remove();
-      this.layer.hover(null);
       this.stopCurrent = null;
     };
 
