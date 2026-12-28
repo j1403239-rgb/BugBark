@@ -18,6 +18,8 @@ export interface Session {
 
 /** ページ側から background への依頼と、その返事 */
 export interface Requests {
+  /** background が動かしている版 */
+  getVersion: { args: object; result: string };
   getSession: { args: object; result: Session };
   hash: { args: { texts: string[] }; result: string[] };
   /** そのページに出す指摘だけに絞ったもの */

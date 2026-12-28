@@ -9,6 +9,7 @@ import { resolveTarget } from "../core/resolve";
 import { findRanges } from "../core/text";
 import type { Annotation, Posted, Resolution, Target } from "../core/types";
 import { describeWidthGap } from "../core/width";
+import { closeButton } from "../ui/close";
 import { confirmButton } from "../ui/confirm";
 import { h } from "../ui/dom";
 import { describeSource, type Handlers, type Located } from "./actions";
@@ -288,12 +289,11 @@ export class Bubbles {
     const field = (title: string, text: string | null | undefined) =>
       text ? h("div", { className: "field" }, h("strong", {}, title), h("p", {}, text)) : null;
     const problem = h("p", { className: "problem", hidden: true });
-    const close = h("button", { type: "button" }, "閉じる");
-    const actions = h("div", { className: "actions" }, close);
     const handle = h("div", { className: "meta handle", title: "つかんで動かせます" }, summarize(bubble));
     const card = h(
       "div",
       { className: "card detail" },
+      closeButton(() => this.closeDetail()),
       handle,
       h("p", { className: "comment" }, annotation.comment),
       field("操作手順", annotation.steps),
@@ -301,9 +301,7 @@ export class Bubbles {
       field("指摘したあとの変更", describeChanges(bubble)),
       field("画面の幅", widthGapOf(annotation)),
       problem,
-      actions,
     );
-    close.addEventListener("click", () => this.closeDetail());
     this.makeMovable(card, bubble);
     setColor(card, color);
 
@@ -314,7 +312,8 @@ export class Bubbles {
         this.closeDetail();
         this.handlers.onEdit(toLocated(bubble), at);
       });
-      actions.prepend(confirmButton("消す", () => this.handlers.onDelete(annotation), problem), edit);
+      const remove = confirmButton("消す", () => this.handlers.onDelete(annotation), problem);
+      card.append(h("div", { className: "actions" }, remove, edit));
     }
 
     this.detail = { bubble, card, moved: false };

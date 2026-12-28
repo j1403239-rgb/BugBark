@@ -18,8 +18,10 @@ const WATCH_INTERVAL = 500;
 const state = globalThis as { __bugbarkStarted?: boolean };
 if (!state.__bugbarkStarted) {
   state.__bugbarkStarted = true;
-  if (isOutdated()) new Layer().notify(OUTDATED);
-  else start().catch((error: unknown) => console.warn("BugBark:", error));
+  start().catch(async (error: unknown) => {
+    if (await isOutdated()) new Layer().notify(OUTDATED);
+    else console.warn("BugBark:", error);
+  });
 }
 
 async function start(): Promise<void> {

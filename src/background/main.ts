@@ -6,13 +6,16 @@ import type { Annotation, Config } from "../core/types";
 import type { Reply, RequestMessage } from "../messages";
 import { changeBoard, onBoardChange, readBoard } from "./board";
 import { startRelayLink } from "./relay";
-import { notifyPages, startOnOpenTabs, syncSites } from "./sites";
+import { notifyPages, restoreSites, startOnOpenTabs, syncSites } from "./sites";
+
+declare const __VERSION__: string;
 
 // ページ側の処理から、中継の鍵やほかのページの指摘を直接読めないようにする
 const storageLocked = chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
 startRelayLink(storageLocked);
 onBoardChange(() => notifyPages().catch(console.error));
+restoreSites().catch(console.error);
 
 let packaged: Promise<Config> | undefined;
 
@@ -53,6 +56,8 @@ async function editMine(id: string, edit: (current: Annotation, now: string) => 
 async function handle(message: RequestMessage, sender: chrome.runtime.MessageSender): Promise<unknown> {
   await storageLocked;
   switch (message.type) {
+    case "getVersion":
+      return __VERSION__;
     case "getSession": {
       const board = await readBoard();
       return { joined: board.team !== null, config: await configOf(board) };

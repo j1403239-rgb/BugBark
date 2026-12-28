@@ -39,6 +39,17 @@ export async function startOnOpenTabs(sites?: string[]): Promise<void> {
   );
 }
 
+/**
+ * Chromeを閉じている間に版が変わると、登録は消えるのに、onInstalled も onStartup も届かない。
+ * 吹き出しが黙って出なくならないよう、background が動き出すたびに確かめて戻す。
+ */
+export async function restoreSites(): Promise<void> {
+  const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [SCRIPT_ID] });
+  if (registered.length > 0) return;
+  await syncSites();
+  await startOnOpenTabs();
+}
+
 /** 開いているページに、指摘が変わったことを知らせる。中身は、ページ側が自分の分だけを取りに来る */
 export async function notifyPages(): Promise<void> {
   const tabs = await openTabs(await allowedSites());

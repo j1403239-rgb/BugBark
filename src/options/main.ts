@@ -19,7 +19,9 @@ const relay = openRelayPort((snapshot) => {
   latest = snapshot;
   render();
 });
-if (isOutdated()) $("status").textContent = OUTDATED;
+isOutdated().then((outdated) => {
+  if (outdated) $("status").textContent = OUTDATED;
+});
 // 「3分前」などの表示を進める
 setInterval(render, 30_000);
 

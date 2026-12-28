@@ -1,4 +1,5 @@
 import { KIND_LABELS } from "../core/annotation";
+import { closeButton } from "../ui/close";
 import { confirmButton } from "../ui/confirm";
 import { h } from "../ui/dom";
 import { colorOf } from "../core/colors";
@@ -21,15 +22,14 @@ export class MissingList {
     layer: Layer,
     private readonly handlers: Handlers,
   ) {
-    const close = h("button", { type: "button" }, "閉じる");
     this.panel = h(
       "section",
       { className: "card missing", hidden: true },
-      h("div", { className: "missing-head" }, h("strong", {}, "この画面では見つからない指摘"), close),
+      closeButton(() => this.open(false)),
+      h("strong", {}, "この画面では見つからない指摘"),
       this.list,
     );
     this.toggle.addEventListener("click", () => this.open(this.panel.hidden === true));
-    close.addEventListener("click", () => this.open(false));
     layer.root.append(this.panel, this.toggle);
   }
 

@@ -92,6 +92,11 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
   border: 1px solid #d0d7de; border-radius: 12px; background: #fff;
   box-shadow: 0 8px 28px rgb(0 0 0 / .22);
 }
+.close {
+  position: sticky; top: 0; float: right; width: 28px; height: 28px; margin: -10px -10px 0 8px; padding: 0;
+  border: 0; border-radius: 6px; background: #fff; color: #59636e; font-size: 20px; line-height: 28px;
+}
+.close:hover { background: #eaeef2; color: #1f2328; }
 .form { display: grid; gap: 10px; width: fit-content; min-width: 300px; max-width: calc(100vw - 16px); }
 .form label { display: grid; gap: 3px; }
 .form, .form label, .bug-fields { grid-template-columns: minmax(0, 1fr); }
@@ -134,8 +139,6 @@ textarea {
   box-shadow: 0 2px 8px rgb(0 0 0 / .18);
 }
 .missing { right: 16px; bottom: 60px; width: 320px; max-height: min(420px, calc(100vh - 80px)); }
-.missing-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.missing-head button { padding: 2px 10px; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; font-size: 12px; }
 .missing ul { margin: 0; padding: 0; list-style: none; }
 .missing li { margin-top: 10px; padding-top: 10px; border-top: 1px solid #d0d7de; }
 .missing p { margin: 2px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }

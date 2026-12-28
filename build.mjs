@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, access } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, access, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
 
 // --relay のときは、中継だけを1つのファイルにまとめる
@@ -26,14 +26,18 @@ try {
   console.log("config.json がないので、config.example.json から作りました。");
 }
 
-const { version } = JSON.parse(await readFile("manifest.json", "utf8"));
+const manifest = JSON.parse(await readFile("manifest.json", "utf8"));
+const { version } = manifest;
+// 同じ名前のままだと、ファイルを入れ替えてChromeを開き直しても、前の版の background が動き続ける
+const background = `background-${version}`;
+manifest.background.service_worker = `${background}.js`;
 
 await rm(outdir, { recursive: true, force: true });
 await mkdir(outdir, { recursive: true });
 
 await build({
   entryPoints: {
-    background: "src/background/main.ts",
+    [background]: "src/background/main.ts",
     content: "src/content/main.ts",
     popup: "src/popup/main.ts",
     options: "src/options/main.ts",
@@ -48,7 +52,7 @@ await build({
 });
 
 await Promise.all([
-  cp("manifest.json", `${outdir}/manifest.json`),
+  writeFile(`${outdir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`),
   cp("config.json", `${outdir}/config.json`),
   cp("src/popup/popup.html", `${outdir}/popup.html`),
   cp("src/popup/popup.css", `${outdir}/popup.css`),

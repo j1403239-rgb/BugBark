@@ -47,14 +47,15 @@ export function openRelayPort(onSnapshot: (snapshot: RelaySnapshot) => void): Re
       setTimeout(open, 300);
     });
   };
-  if (!isOutdated()) open();
-  const ask = (request: Unnumbered<PortRequest>) =>
-    new Promise<void>((resolve, reject) => {
-      if (isOutdated()) return reject(new Error(OUTDATED));
+  isOutdated().then((outdated) => outdated || open());
+  const ask = async (request: Unnumbered<PortRequest>) => {
+    if (await isOutdated()) throw new Error(OUTDATED);
+    return new Promise<void>((resolve, reject) => {
       const id = nextId++;
       waiting.set(id, { resolve, reject });
       port.postMessage({ ...request, id });
     });
+  };
   return {
     join: (code) => ask({ type: "join", code }),
     share: () => ask({ type: "share" }),

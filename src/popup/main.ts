@@ -33,7 +33,7 @@ async function startPicking(tabId: number): Promise<void> {
 }
 
 async function render(): Promise<void> {
-  if (isOutdated()) {
+  if (await isOutdated()) {
     show("BugBarkが新しくなりました。書きかけの指摘があれば、先に保存してから更新してください。", {
       label: "更新する",
       run: async () => chrome.runtime.reload(),
