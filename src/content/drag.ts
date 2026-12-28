@@ -30,9 +30,10 @@ export function makeDraggable(handle: HTMLElement, { onStart, onMove, onDrop }: 
     handle.setPointerCapture(pointerId);
   });
   handle.addEventListener("mousedown", (event) => {
-    if (!from || handle instanceof HTMLButtonElement) return;
-    // 動かすときに文字を選ばないようにする。ダブルクリックなら、文字を選んでコピーできる
-    if (event.detail <= 1) return event.preventDefault();
+    if (!from) return;
+    // 止めないと、動かした瞬間に、後ろにあったページのリンクや画像のドラッグが始まり、手から外れる
+    if (event.detail <= 1 || handle instanceof HTMLButtonElement) return event.preventDefault();
+    // 開いた吹き出しの文字は、ダブルクリックで選んでコピーできるように残す
     from = null;
     handle.releasePointerCapture(pointerId);
   });

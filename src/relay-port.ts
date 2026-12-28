@@ -1,3 +1,4 @@
+import { isOutdated, OUTDATED } from "./client";
 import type { RelaySnapshot } from "./core/relay-status";
 import type { RelayRequests, RelayRequestType } from "./sync/protocol";
 
@@ -46,9 +47,10 @@ export function openRelayPort(onSnapshot: (snapshot: RelaySnapshot) => void): Re
       setTimeout(open, 300);
     });
   };
-  open();
+  if (!isOutdated()) open();
   const ask = (request: Unnumbered<PortRequest>) =>
     new Promise<void>((resolve, reject) => {
+      if (isOutdated()) return reject(new Error(OUTDATED));
       const id = nextId++;
       waiting.set(id, { resolve, reject });
       port.postMessage({ ...request, id });

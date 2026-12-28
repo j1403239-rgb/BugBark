@@ -1,3 +1,4 @@
+import { isOutdated, OUTDATED } from "../client";
 import { osName } from "../core/browser";
 import { formatSites, parseSites } from "../core/config";
 import { isEqual } from "../core/equal";
@@ -18,6 +19,7 @@ const relay = openRelayPort((snapshot) => {
   latest = snapshot;
   render();
 });
+if (isOutdated()) $("status").textContent = OUTDATED;
 // 「3分前」などの表示を進める
 setInterval(render, 30_000);
 

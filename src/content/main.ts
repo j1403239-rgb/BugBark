@@ -1,4 +1,4 @@
-import { isConnected, send } from "../client";
+import { isConnected, isOutdated, OUTDATED, send } from "../client";
 import { currentEnvironment } from "../core/browser";
 import { HOST_TAG } from "../core/host";
 import { isSamePage, toPageRef } from "../core/page";
@@ -18,7 +18,8 @@ const WATCH_INTERVAL = 500;
 const state = globalThis as { __bugbarkStarted?: boolean };
 if (!state.__bugbarkStarted) {
   state.__bugbarkStarted = true;
-  start().catch((error: unknown) => console.warn("BugBark:", error));
+  if (isOutdated()) new Layer().notify(OUTDATED);
+  else start().catch((error: unknown) => console.warn("BugBark:", error));
 }
 
 async function start(): Promise<void> {

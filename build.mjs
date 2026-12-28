@@ -1,4 +1,4 @@
-import { cp, mkdir, rm, access } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, access } from "node:fs/promises";
 import { build } from "esbuild";
 
 // --relay のときは、中継だけを1つのファイルにまとめる
@@ -26,6 +26,8 @@ try {
   console.log("config.json がないので、config.example.json から作りました。");
 }
 
+const { version } = JSON.parse(await readFile("manifest.json", "utf8"));
+
 await rm(outdir, { recursive: true, force: true });
 await mkdir(outdir, { recursive: true });
 
@@ -41,7 +43,7 @@ await build({
   format: "iife",
   target: "chrome121",
   charset: "utf8",
-  define: { __SHADOW_MODE__: JSON.stringify(shadowMode) },
+  define: { __SHADOW_MODE__: JSON.stringify(shadowMode), __VERSION__: JSON.stringify(version) },
   logLevel: "warning",
 });
 

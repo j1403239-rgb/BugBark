@@ -1,4 +1,4 @@
-import { send } from "../client";
+import { isOutdated, send } from "../client";
 import type { Sharing } from "../core/board";
 import { colorOf } from "../core/colors";
 import { isEqual } from "../core/equal";
@@ -33,6 +33,13 @@ async function startPicking(tabId: number): Promise<void> {
 }
 
 async function render(): Promise<void> {
+  if (isOutdated()) {
+    show("BugBarkが新しくなりました。書きかけの指摘があれば、先に保存してから更新してください。", {
+      label: "更新する",
+      run: async () => chrome.runtime.reload(),
+    });
+    return;
+  }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const url = tab?.url ? new URL(tab.url) : null;
   if (!tab?.id || !url || !["http:", "https:"].includes(url.protocol)) {
