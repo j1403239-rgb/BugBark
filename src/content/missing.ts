@@ -69,7 +69,7 @@ export class MissingList {
     const actions = h("div", { className: "actions" });
     if (mine) {
       const repaste = h("button", { type: "button" }, "貼り直す");
-      const edit = h("button", { type: "button" }, "直す");
+      const edit = h("button", { type: "button" }, "修正する");
       repaste.addEventListener("click", () => {
         this.open(false);
         this.handlers.onRepaste(item);

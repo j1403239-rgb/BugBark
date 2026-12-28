@@ -306,7 +306,7 @@ export class Bubbles {
     setColor(card, color);
 
     if (source.mine) {
-      const edit = h("button", { type: "button" }, "直す");
+      const edit = h("button", { type: "button" }, "修正する");
       edit.addEventListener("click", () => {
         const at = bubble.view?.mark ?? card.getBoundingClientRect();
         this.closeDetail();

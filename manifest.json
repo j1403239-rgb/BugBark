@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BugBark",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Webページの上に吹き出しを貼り、指摘の場所と内容をチームで共有します。",
   "minimum_chrome_version": "121",
   "permissions": ["activeTab", "alarms", "scripting", "storage"],
