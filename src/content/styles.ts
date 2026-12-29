@@ -39,7 +39,7 @@ export const STYLES = `
 
 button, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
-button:focus-visible, textarea:focus-visible, .people input:focus-visible, .kinds input:focus-visible + span {
+button:focus-visible, textarea:focus-visible, .visibility input:focus-visible, .kinds input:focus-visible + span {
   outline: 2px solid #b45309; outline-offset: 1px;
 }
 
@@ -49,6 +49,8 @@ button:focus-visible, textarea:focus-visible, .people input:focus-visible, .kind
   border: 2px dashed var(--color); border-radius: min(${CORNER}px, 25%); background: color-mix(in srgb, var(--color) 6%, transparent);
   box-shadow: 0 0 0 1px rgb(255 255 255 / .6);
 }
+.area.pointed { border-style: solid; background: color-mix(in srgb, var(--color) 22%, transparent); }
+.balloon.pointed, .pointed .dot { outline: 3px solid color-mix(in srgb, var(--color) 45%, transparent); }
 .dot, .point::after {
   position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; padding: 0;
   border: 2px solid #fff; border-radius: 50%; background: var(--color);
@@ -102,10 +104,14 @@ button:focus-visible, textarea:focus-visible, .people input:focus-visible, .kind
   box-shadow: 0 8px 28px rgb(0 0 0 / .22);
 }
 .close {
-  position: sticky; top: 0; float: right; width: 28px; height: 28px; margin: -10px -10px 0 8px; padding: 0;
+  position: sticky; top: -10px; float: right; width: 28px; height: 28px; margin: -10px -10px 0 8px; padding: 0;
   border: 0; border-radius: 6px; background: #fff; color: #59636e; font-size: 20px; line-height: 28px;
 }
-.close:hover { background: #eaeef2; color: #1f2328; }
+.hide {
+  float: right; height: 28px; margin: -10px -6px 0 4px; padding: 0 6px;
+  border: 0; border-radius: 6px; background: none; color: #59636e; font-size: 12px;
+}
+.close:hover, .hide:hover { background: #eaeef2; color: #1f2328; }
 .form { display: grid; gap: 10px; width: fit-content; min-width: 300px; max-width: calc(100vw - 16px); }
 .form label { display: grid; gap: 3px; }
 .form, .form label, .bug-fields { grid-template-columns: minmax(0, 1fr); }
@@ -148,16 +154,23 @@ textarea {
   box-shadow: 0 2px 8px rgb(0 0 0 / .18);
 }
 .missing-toggle { right: 16px; border: 1.5px dashed #b45309; background: #fffbeb; }
-.people-toggle { left: 16px; }
-.people { left: 16px; bottom: 60px; width: 220px; max-height: min(420px, calc(100vh - 80px)); }
-.people ul { margin: 6px 0 0; padding: 0; list-style: none; }
-.people label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; overflow-wrap: anywhere; }
-.people input {
-  appearance: none; display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 0;
+.visibility-toggle { left: 16px; }
+.visibility { --color: #1f2328; left: 16px; bottom: 60px; width: 260px; max-height: min(480px, calc(100vh - 80px)); }
+.visibility h2 { margin: 12px 0 2px; color: #59636e; font-size: 11px; font-weight: 600; }
+.visibility ul { margin: 0; padding: 0; list-style: none; }
+.visibility ul ul { padding-left: 26px; }
+.visibility label { display: flex; align-items: flex-start; gap: 8px; padding: 4px; border-radius: 6px; cursor: pointer; }
+.visibility label:hover { background: #f0f3f6; }
+.visibility label > span { min-width: 0; overflow-wrap: anywhere; }
+.visibility .line { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.visibility input {
+  appearance: none; display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 1px 0 0;
   border: 2px solid var(--color); border-radius: 4px; background: #fff; cursor: pointer;
 }
-.people input:checked { background: var(--color); }
-.people input:checked::before { content: "✓"; color: #fff; font-size: 13px; font-weight: 700; line-height: 1; }
+.visibility input:is(:checked, :indeterminate) { background: var(--color); }
+.visibility input::before { color: #fff; font-size: 13px; font-weight: 700; line-height: 1; }
+.visibility input:checked::before { content: "✓"; }
+.visibility input:indeterminate::before { content: "–"; }
 .missing { right: 16px; bottom: 60px; width: 320px; max-height: min(420px, calc(100vh - 80px)); }
 .missing ul { margin: 0; padding: 0; list-style: none; }
 .missing li { margin-top: 10px; padding-top: 10px; border-top: 1px solid #d0d7de; }

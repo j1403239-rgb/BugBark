@@ -7,7 +7,8 @@ import { isEqual } from "../core/equal";
 import { type Box, centerOf } from "../core/position";
 import { resolveTarget } from "../core/resolve";
 import { findRanges } from "../core/text";
-import type { Annotation, Posted, Resolution, Target } from "../core/types";
+import { groupOverlapping } from "../core/overlap";
+import type { Annotation, Person, Posted, Resolution, Target } from "../core/types";
 import { describeWidthGap } from "../core/width";
 import { closeButton } from "../ui/close";
 import { confirmButton } from "../ui/confirm";
@@ -17,7 +18,8 @@ import { hash } from "./api";
 import { makeDraggable } from "./drag";
 import { type Layer, moveTo, placeAt, screenSize, setColor, sizeOf } from "./layer";
 import { type MissingItem, MissingList } from "./missing";
-import { type Mark, type Placement, placeTarget } from "./placement";
+import { boxesOf, type Mark, type Placement, placeTarget } from "./placement";
+import { VisibilityList } from "./visibility";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -79,6 +81,10 @@ export class Bubbles {
   private readonly marks = h("div");
   private readonly balloons = h("div");
   private readonly missingList: MissingList;
+  private readonly visibilityList: VisibilityList;
+  private people: Person[] = [];
+  /** 一覧で選んでいる指摘。どこの指摘か分かるように、隠していても枠を出す */
+  private pointed: string[] = [];
 
   constructor(
     private readonly layer: Layer,
@@ -87,6 +93,14 @@ export class Bubbles {
     this.lines.setAttribute("class", "lines");
     this.layer.root.append(this.lines, this.marks, this.balloons);
     this.missingList = new MissingList(layer, handlers);
+    this.visibilityList = new VisibilityList(layer, {
+      ...handlers,
+      onOpen: () => this.updateVisibility(),
+      onPoint: (ids) => {
+        this.pointed = ids;
+        this.reposition();
+      },
+    });
   }
 
   /** 読んでいる途中や、動かしている途中か */
@@ -96,8 +110,9 @@ export class Bubbles {
   }
 
   /** 変わったものだけを作り直し、ほかの吹き出しをちらつかせない */
-  async show(items: Posted[]): Promise<void> {
+  async show(items: Posted[], people: Person[]): Promise<void> {
     this.closeDetail();
+    this.people = people;
     const old = this.bubbles;
     this.bubbles = items.map((item) => {
       const previous = old.find(({ annotation }) => annotation.id === item.annotation.id);
@@ -131,6 +146,7 @@ export class Bubbles {
         this.resolveAgain = false;
         await Promise.all(this.spots().map(locate));
         this.reposition();
+        this.updateVisibility();
       }
     } finally {
       this.resolving = false;
@@ -146,11 +162,15 @@ export class Bubbles {
       }),
     );
     const visible = this.bubbles.map((bubble, i) => {
+      const isHidden = bubble.source.hidden;
+      const isPointed = this.pointed.includes(bubble.annotation.id);
+      bubble.balloon.classList.toggle("pointed", isPointed);
       const found = bubble.spots.flatMap((spot, j) => {
         const placement = placements[i]![j];
         if (placement) spot.status = placement.status;
         spot.missingSince = isMissing(spot) ? (spot.missingSince ?? performance.now()) : null;
-        spot.node.hidden = placement?.status !== "visible";
+        spot.node.hidden = placement?.status !== "visible" || (isHidden && !isPointed);
+        spot.node.classList.toggle("pointed", isPointed);
         if (placement?.status !== "visible") return [];
         moveTo(spot.node, placement.shown);
         spot.rest.hidden = !placement.rest;
@@ -158,8 +178,8 @@ export class Bubbles {
         return [placement];
       });
       updateText(bubble);
-      bubble.balloon.hidden = found.length === 0;
-      return found;
+      bubble.balloon.hidden = isHidden || found.length === 0;
+      return isHidden ? [] : found;
     });
     const isLong = this.bubbles.map(({ excerpt }) => excerpt.scrollHeight > excerpt.clientHeight + 1);
     this.bubbles.forEach(({ more }, i) => {
@@ -187,7 +207,7 @@ export class Bubbles {
       lines.push(...drawLine("leader", shown, opened ?? balloon, bubble));
     });
     this.lines.replaceChildren(...lines);
-    this.missingList.update(this.bubbles.flatMap(toMissingItem));
+    this.missingList.update(this.bubbles.filter(({ source }) => !source.hidden).flatMap(toMissingItem));
     if (this.detail && !this.detail.bubble.view) this.closeDetail();
   }
 
@@ -199,6 +219,13 @@ export class Bubbles {
     this.detail.bubble.balloon.classList.remove("opened");
     this.detail = null;
     this.reposition();
+  }
+
+  /** 表示を切り替える一覧を、今の並びと重なりに合わせる */
+  private updateVisibility(): void {
+    const sorted = [...this.bubbles].sort(comparePlace);
+    const groups = groupOverlapping(sorted.map(boxesOfBubble));
+    this.visibilityList.update(this.people, groups.map((group) => group.map((i) => sorted[i]!.source)));
   }
 
   private spots(): Spot[] {
@@ -244,6 +271,20 @@ export class Bubbles {
       return { target, element: null, ranges: [], status: "notFound", changes: [], missingSince: null, node, rest };
     });
     return bubble;
+  }
+
+  private hideButton({ id }: Annotation): HTMLButtonElement {
+    const title = "自分の画面でだけ、この吹き出しを隠します";
+    const button = h("button", { type: "button", className: "hide", title }, "隠す");
+    button.addEventListener("click", async () => {
+      try {
+        await this.handlers.onHide([id], true);
+        this.layer.notify("隠しました。左下の「表示する指摘」から、また出せます。");
+      } catch (error) {
+        this.layer.notify(error instanceof Error ? error.message : "隠せませんでした。");
+      }
+    });
+    return button;
   }
 
   private shareButton(annotation: Annotation): HTMLButtonElement {
@@ -309,6 +350,7 @@ export class Bubbles {
       "div",
       { className: "card detail" },
       closeButton(() => this.closeDetail()),
+      this.hideButton(annotation),
       handle,
       h("p", { className: "comment" }, annotation.comment),
       field("操作手順", annotation.steps),
@@ -397,6 +439,21 @@ async function locate(spot: Spot): Promise<void> {
       : [];
   spot.element = result.element;
   spot.ranges = spot.target.text ? findRanges(result.element, spot.target.text) : [];
+}
+
+/** 吹き出しの付いている場所。閉じたメニューの中など、画面にないときは空 */
+function boxesOfBubble({ spots }: Bubble): Box[] {
+  const first = spots.find(({ status }) => status === "visible" || status === "offscreen");
+  const mark = first && toMark(first);
+  return mark ? boxesOf(mark).filter((box) => box !== undefined) : [];
+}
+
+/** ページに出てくる順。見つからないものは最後にする */
+function comparePlace(a: Bubble, b: Bubble): number {
+  const [from, to] = [a, b].map(({ spots }) => spots.find(({ element }) => element)?.element);
+  if (!from || !to) return Number(!from) - Number(!to);
+  if (from === to) return 0;
+  return from.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
 }
 
 function toMark({ element, target, ranges }: Spot): Mark | null {

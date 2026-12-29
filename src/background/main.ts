@@ -11,6 +11,7 @@ import {
   removeMine,
   replaceMine,
   setHidden,
+  setItemsHidden,
 } from "../core/board";
 import { parseConfig } from "../core/config";
 import type { Annotation, Config } from "../core/types";
@@ -84,6 +85,9 @@ async function handle(message: RequestMessage, sender: chrome.runtime.MessageSen
     }
     case "setHidden":
       await changeBoard((board) => setHidden(board, message.personId, message.hidden));
+      return null;
+    case "setItemsHidden":
+      await changeBoard((board) => setItemsHidden(board, message.ids, message.hidden));
       return null;
     case "createDraft": {
       const { defaultBranch, pageKeys } = await configOf(await readBoard());

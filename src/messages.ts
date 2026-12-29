@@ -5,7 +5,7 @@ import type {
   Config,
   Environment,
   PageRef,
-  PersonView,
+  Person,
   Point,
   Posted,
   Target,
@@ -23,10 +23,11 @@ export interface Requests {
   getVersion: { args: object; result: string };
   getSession: { args: object; result: Session };
   hash: { args: { texts: string[] }; result: string[] };
-  /** そのページに出す指摘と、そのページに指摘のある人だけに絞ったもの */
-  listAnnotations: { args: { page: PageRef }; result: { items: Posted[]; people: PersonView[] } };
-  /** 人ごとの表示を、このPCだけで切り替える */
+  /** そのページの指摘と、そのページに指摘のある人だけに絞ったもの */
+  listAnnotations: { args: { page: PageRef }; result: { items: Posted[]; people: Person[] } };
+  /** 表示を、このPCだけで切り替える。人ごとと、1件ずつ */
   setHidden: { args: { personId: string; hidden: boolean }; result: null };
+  setItemsHidden: { args: { ids: string[]; hidden: boolean }; result: null };
   createDraft: { args: { input: AnnotationInput; context: AnnotationContext }; result: Annotation };
   updateAnnotation: {
     args: { id: string; input: AnnotationInput; targets: Target[]; environment?: Environment };

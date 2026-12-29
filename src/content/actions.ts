@@ -23,4 +23,7 @@ export interface Handlers {
   onShare: (annotation: Annotation) => Promise<void>;
   onRepaste: (located: Located) => void;
   onMoveBalloon: (annotation: Annotation, balloon: Point) => Promise<void>;
+  /** 表示の切り替え。変わるのは、このPCでの見え方だけ */
+  onHidePerson: (personId: string, hidden: boolean) => Promise<void>;
+  onHide: (ids: string[], hidden: boolean) => Promise<void>;
 }

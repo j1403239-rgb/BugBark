@@ -12,6 +12,7 @@ import {
   removeMine,
   replaceMine,
   setHidden,
+  setItemsHidden,
   settle,
   shareDrafts,
   summarize,
@@ -43,7 +44,9 @@ const changes = (items: [string, Annotation][], rest: Partial<Changes> = {}): Ch
 });
 const { page } = sample("a");
 const shown = (board: Board) =>
-  listFor(board, page, config).map(({ annotation, stage, author }) => `${annotation.id[0]}:${author.name}:${stage}`);
+  listFor(board, page, config)
+    .filter(({ hidden }) => !hidden)
+    .map(({ annotation, stage, author }) => `${annotation.id[0]}:${author.name}:${stage}`);
 const [a, b, c] = [sample("a"), sample("b"), sample("c")];
 const withBoth = receiveChanges(joined, changes([["taro", a], ["hanako", b]]));
 
@@ -167,10 +170,47 @@ describe("表示の切り替え", () => {
 
   it("切り替える一覧には、そのページに指摘のある人だけを、OFFの人も含めて出す", () => {
     const names = (board: Board, path = page.path) =>
-      peopleOn(board, { ...page, path }, config).map(({ name, hidden }) => [name, hidden]);
-    expect(names(setHidden(withBoth, "hanako", true))).toEqual([["太郎", false], ["花子", true]]);
+      peopleOn(board, { ...page, path }, config).map(({ name }) => name);
+    expect(names(setHidden(withBoth, "hanako", true))).toEqual(["太郎", "花子"]);
     expect(names(withBoth, "/other")).toEqual([]);
     expect(names(addDraft(EMPTY_BOARD, a))).toEqual([]);
+  });
+
+  describe("1件ずつの切り替え", () => {
+    const three = receiveChanges(joined, changes([["taro", a], ["hanako", b], ["hanako", c]]));
+
+    it("選んだものだけが消え、同じ人のほかの指摘は残る", () => {
+      const board = setItemsHidden(three, [b.id], true);
+      expect(shown(board)).toEqual(["a:太郎:shared", "c:花子:shared"]);
+      expect(setItemsHidden(board, [b.id], false).itemHidden).toEqual({});
+    });
+
+    it("人をOFFにしたまま、1件だけ出せる", () => {
+      const board = setItemsHidden(setHidden(three, "hanako", true), [c.id], false);
+      expect(shown(board)).toEqual(["a:太郎:shared", "c:花子:shared"]);
+      // あとから届いた分は、人ごとの設定に従う
+      const more = receiveChanges(board, changes([["hanako", sample("d")]], { rev: 11 }));
+      expect(shown(more)).toEqual(["a:太郎:shared", "c:花子:shared"]);
+    });
+
+    it("人ごとに切り替えると、その人の指摘がすべてそろう。ほかの人の分は変わらない", () => {
+      const board = setItemsHidden(three, [a.id, b.id], true);
+      expect(shown(setHidden(board, "hanako", false))).toEqual(["b:花子:shared", "c:花子:shared"]);
+      expect(shown(setHidden(board, "hanako", true))).toEqual([]);
+    });
+
+    it("消えた指摘の分は、覚えておかない", () => {
+      const board = setItemsHidden(addDraft(three, sample("d")), [b.id, idOf("d")], true);
+      expect(receiveChanges(board, changes([], { deleted: [b.id] })).itemHidden).toEqual({ [idOf("d")]: true });
+      expect(setItemsHidden(three, ["unknown"], true).itemHidden).toEqual({});
+    });
+
+    it("下書きを隠してから共有しても、隠れたまま", () => {
+      const waiting = shareDrafts(setItemsHidden(addDraft(joined, c), [c.id], true));
+      expect(shown(waiting)).toEqual([]);
+      const arrived = settle(receiveChanges(waiting, changes([["taro", c]])), waiting.outbox, []);
+      expect(shown(arrived)).toEqual([]);
+    });
   });
 
   it("設定した環境どうしなら、場所が違っても同じページの指摘を出す", () => {

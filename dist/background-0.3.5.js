@@ -187,18 +187,14 @@
     shared: { relayId: null, rev: 0, items: {} },
     team: null,
     balloons: {},
-    hidden: []
+    hidden: [],
+    itemHidden: {}
   };
   var GONE = "この指摘は、すでに消されています。";
   var ownId = ({ team }) => team?.me.id ?? "me";
   function addDraft(board, annotation) {
-    const me = ownId(board);
-    return {
-      ...board,
-      drafts: [...board.drafts, annotation],
-      // 自分の表示をOFFにしたまま書いても、書いたものが見えなくならないようにする
-      hidden: board.hidden.includes(me) ? board.hidden.filter((id) => id !== me) : board.hidden
-    };
+    const next = { ...board, drafts: [...board.drafts, annotation] };
+    return board.hidden.includes(ownId(board)) ? setItemsHidden(next, [annotation.id], false) : next;
   }
   function findMine(board, id) {
     const draft = board.drafts.find((annotation) => annotation.id === id);
@@ -229,10 +225,24 @@
   function moveView(board, id, balloon) {
     return { ...board, balloons: { ...board.balloons, [id]: pickPoint(balloon) } };
   }
-  function setHidden(board, id, hidden) {
-    const others = board.hidden.filter((item) => item !== id);
-    return { ...board, hidden: hidden ? [...others, id] : others };
+  function setHidden(board, personId, hidden) {
+    const others = board.hidden.filter((id) => id !== personId);
+    const authors = authorsOf(board);
+    const rest = Object.entries(board.itemHidden).filter(([id]) => authors.get(id) !== personId);
+    return { ...board, hidden: hidden ? [...others, personId] : others, itemHidden: Object.fromEntries(rest) };
   }
+  function setItemsHidden(board, ids, hidden) {
+    const authors = authorsOf(board);
+    const itemHidden = { ...board.itemHidden };
+    for (const id of ids) {
+      const author = authors.get(id);
+      if (author === void 0) continue;
+      if (board.hidden.includes(author) === hidden) delete itemHidden[id];
+      else itemHidden[id] = hidden;
+    }
+    return { ...board, itemHidden };
+  }
+  var authorsOf = (board) => new Map(allEntries(board).map(({ author, annotation }) => [annotation.id, author]));
   function shareDrafts(board, id) {
     const { team } = board;
     if (!team) return fail("先に「設定とメンバー」で、チームに参加してください。");
@@ -273,6 +283,7 @@
       next.shared = { relayId: team.relayId, rev: 0, items: {} };
       next.balloons = {};
       next.hidden = [];
+      next.itemHidden = {};
     }
     if (!board.team || isSameRelay && board.team.me.id === team.me.id) return next;
     const waiting = toPost(board.outbox).annotations.filter(({ id }) => !(id in next.shared.items));
@@ -285,12 +296,17 @@
     const items = changes.full ? {} : { ...board.shared.items };
     for (const item of changes.items) items[item.annotation.id] = item;
     for (const id of changes.deleted) delete items[id];
-    const balloons = Object.entries(board.balloons).filter(([id]) => id in items);
+    const next = { ...board, shared: { relayId: changes.relayId, rev: changes.rev, items } };
+    const authors = authorsOf(next);
     return {
-      ...board,
-      shared: { relayId: changes.relayId, rev: changes.rev, items },
-      balloons: balloons.length < Object.keys(board.balloons).length ? Object.fromEntries(balloons) : board.balloons
+      ...next,
+      balloons: keep(board.balloons, (id) => id in items),
+      itemHidden: keep(board.itemHidden, (id) => authors.has(id))
     };
+  }
+  function keep(record2, isKept) {
+    const kept = Object.entries(record2).filter(([id]) => isKept(id));
+    return kept.length < Object.keys(record2).length ? Object.fromEntries(kept) : record2;
   }
   function allEntries(board) {
     const me = ownId(board);
@@ -316,11 +332,11 @@
     const authors = [...new Set(entries.map(({ author }) => author))];
     const order = new Map(board.team.members.map(({ id }, i) => [id, i]));
     authors.sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
-    return authors.map((id) => ({ ...personOf(board, id), hidden: board.hidden.includes(id) }));
+    return authors.map((id) => personOf(board, id));
   }
   var peopleOn = (board, page2, config) => listPeople(board, entriesOn(board, page2, config));
   function listFor(board, page2, config) {
-    return entriesOn(board, page2, config).filter(({ author }) => !board.hidden.includes(author)).sort((a, b) => compare(a.annotation, b.annotation)).map(({ author, annotation, stage }) => {
+    return entriesOn(board, page2, config).sort((a, b) => compare(a.annotation, b.annotation)).map(({ author, annotation, stage }) => {
       const mine = canModify(author, ownId(board));
       const moved = mine ? void 0 : board.balloons[annotation.id];
       return {
@@ -328,7 +344,8 @@
         author: personOf(board, author),
         stage,
         mine,
-        canShare: stage === "draft" && board.team !== null
+        canShare: stage === "draft" && board.team !== null,
+        hidden: board.itemHidden[annotation.id] ?? board.hidden.includes(author)
       };
     });
   }
@@ -337,7 +354,10 @@
       drafts: board.drafts.length,
       waiting: Object.keys(board.outbox).length,
       shared: Object.keys(board.shared.items).length,
-      people: listPeople(board, allEntries(board)),
+      people: listPeople(board, allEntries(board)).map((person) => ({
+        ...person,
+        hidden: board.hidden.includes(person.id)
+      })),
       config: board.team?.config ?? null
     };
   }
@@ -1094,7 +1114,7 @@
     await storageLocked;
     switch (message.type) {
       case "getVersion":
-        return "0.3.4";
+        return "0.3.5";
       case "getSession": {
         const board = await readBoard();
         return { joined: board.team !== null, config: await configOf(board) };
@@ -1109,6 +1129,9 @@
       }
       case "setHidden":
         await changeBoard((board) => setHidden(board, message.personId, message.hidden));
+        return null;
+      case "setItemsHidden":
+        await changeBoard((board) => setItemsHidden(board, message.ids, message.hidden));
         return null;
       case "createDraft": {
         const { defaultBranch, pageKeys } = await configOf(await readBoard());

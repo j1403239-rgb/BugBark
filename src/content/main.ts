@@ -9,7 +9,6 @@ import type { Located } from "./actions";
 import { Bubbles } from "./bubbles";
 import { Form } from "./form";
 import { Layer } from "./layer";
-import { PeopleList } from "./people";
 import { Picker } from "./picker";
 import type { Selection } from "./selection";
 
@@ -99,23 +98,22 @@ async function setup(): Promise<App> {
     onMoveBalloon: async ({ id }, balloon) => {
       await send("moveBalloon", { id, balloon });
     },
-  });
-
-  const peopleList = new PeopleList(layer, async (personId, hidden) => {
-    await send("setHidden", { personId, hidden });
-    await load();
+    onHidePerson: async (personId, hidden) => {
+      await send("setHidden", { personId, hidden });
+      await load();
+    },
+    onHide: async (ids, hidden) => {
+      await send("setItemsHidden", { ids, hidden });
+      await load();
+    },
   });
 
   async function load(canShow = () => true): Promise<void> {
     const requested = page;
     const { items, people } = await send("listAnnotations", { page: requested });
     if (requested !== page) return;
-    if (!canShow()) {
-      isStale = true;
-      return;
-    }
-    peopleList.update(people);
-    await bubbles.show(items);
+    if (canShow()) await bubbles.show(items, people);
+    else isStale = true;
   }
 
   /** 書いている途中や読んでいる途中は、画面を変えない（F-12） */

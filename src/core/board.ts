@@ -22,6 +22,8 @@ export interface Board {
   balloons: Record<string, Point>;
   /** 表示をOFFにした人の番号（F-07） */
   hidden: string[];
+  /** 人ごとの設定とは別に、1件ずつ決めた表示。true なら隠す */
+  itemHidden: Record<string, boolean>;
 }
 
 export const EMPTY_BOARD: Board = {
@@ -31,6 +33,7 @@ export const EMPTY_BOARD: Board = {
   team: null,
   balloons: {},
   hidden: [],
+  itemHidden: {},
 };
 
 const GONE = "この指摘は、すでに消されています。";
@@ -39,13 +42,9 @@ const GONE = "この指摘は、すでに消されています。";
 const ownId = ({ team }: Board): string => team?.me.id ?? "me";
 
 export function addDraft(board: Board, annotation: Annotation): Board {
-  const me = ownId(board);
-  return {
-    ...board,
-    drafts: [...board.drafts, annotation],
-    // 自分の表示をOFFにしたまま書いても、書いたものが見えなくならないようにする
-    hidden: board.hidden.includes(me) ? board.hidden.filter((id) => id !== me) : board.hidden,
-  };
+  const next = { ...board, drafts: [...board.drafts, annotation] };
+  // 自分の表示をOFFにしたまま書いても、書いたものが見えなくならないようにする
+  return board.hidden.includes(ownId(board)) ? setItemsHidden(next, [annotation.id], false) : next;
 }
 
 /** 直したり消したりしてよい、自分の指摘を探す */
@@ -85,10 +84,28 @@ export function moveView(board: Board, id: string, balloon: Point): Board {
   return { ...board, balloons: { ...board.balloons, [id]: pickPoint(balloon) } };
 }
 
-export function setHidden(board: Board, id: string, hidden: boolean): Board {
-  const others = board.hidden.filter((item) => item !== id);
-  return { ...board, hidden: hidden ? [...others, id] : others };
+/** その人の指摘を、すべて同じ表示にそろえる。1件ずつ決めた分は取り消す */
+export function setHidden(board: Board, personId: string, hidden: boolean): Board {
+  const others = board.hidden.filter((id) => id !== personId);
+  const authors = authorsOf(board);
+  const rest = Object.entries(board.itemHidden).filter(([id]) => authors.get(id) !== personId);
+  return { ...board, hidden: hidden ? [...others, personId] : others, itemHidden: Object.fromEntries(rest) };
 }
+
+/** 人ごとの設定はそのままにして、選んだ指摘だけの表示を変える */
+export function setItemsHidden(board: Board, ids: string[], hidden: boolean): Board {
+  const authors = authorsOf(board);
+  const itemHidden = { ...board.itemHidden };
+  for (const id of ids) {
+    const author = authors.get(id);
+    if (author === undefined) continue;
+    if (board.hidden.includes(author) === hidden) delete itemHidden[id];
+    else itemHidden[id] = hidden;
+  }
+  return { ...board, itemHidden };
+}
+
+const authorsOf = (board: Board) => new Map(allEntries(board).map(({ author, annotation }) => [annotation.id, author]));
 
 /** 下書きを送信待ちに移す（F-10）。id がなければ、まとめて全部 */
 export function shareDrafts(board: Board, id?: string): Board {
@@ -137,6 +154,7 @@ export function receiveTeam(board: Board, team: NonNullable<Board["team"]>): Boa
     next.shared = { relayId: team.relayId, rev: 0, items: {} };
     next.balloons = {};
     next.hidden = [];
+    next.itemHidden = {};
   }
   if (!board.team || (isSameRelay && board.team.me.id === team.me.id)) return next;
   // 別の中継や別の人として参加し直したら、送信待ちを勝手に送らず、下書きに戻す。
@@ -152,12 +170,19 @@ export function receiveChanges(board: Board, changes: Changes): Board {
   const items = changes.full ? {} : { ...board.shared.items };
   for (const item of changes.items) items[item.annotation.id] = item;
   for (const id of changes.deleted) delete items[id];
-  const balloons = Object.entries(board.balloons).filter(([id]) => id in items);
+  const next = { ...board, shared: { relayId: changes.relayId, rev: changes.rev, items } };
+  const authors = authorsOf(next);
   return {
-    ...board,
-    shared: { relayId: changes.relayId, rev: changes.rev, items },
-    balloons: balloons.length < Object.keys(board.balloons).length ? Object.fromEntries(balloons) : board.balloons,
+    ...next,
+    balloons: keep(board.balloons, (id) => id in items),
+    itemHidden: keep(board.itemHidden, (id) => authors.has(id)),
   };
+}
+
+/** もうない指摘の分を外す。外すものがなければ、保存し直さないように同じものを返す */
+function keep<T>(record: Record<string, T>, isKept: (id: string) => boolean): Record<string, T> {
+  const kept = Object.entries(record).filter(([id]) => isKept(id));
+  return kept.length < Object.keys(record).length ? Object.fromEntries(kept) : record;
 }
 
 interface Entry extends SharedItem {
@@ -189,22 +214,21 @@ function entriesOn(board: Board, page: PageRef, config: Config): Entry[] {
 }
 
 /** 指摘のある人を、メンバーの順に並べる。参加するまでは、人を区別しない */
-function listPeople(board: Board, entries: Entry[]): PersonView[] {
+function listPeople(board: Board, entries: Entry[]): Person[] {
   if (!board.team) return [];
   const authors = [...new Set(entries.map(({ author }) => author))];
   const order = new Map(board.team.members.map(({ id }, i) => [id, i]));
   authors.sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
-  return authors.map((id) => ({ ...personOf(board, id), hidden: board.hidden.includes(id) }));
+  return authors.map((id) => personOf(board, id));
 }
 
-/** そのページに指摘のある人。表示をOFFにした人も入れる */
-export const peopleOn = (board: Board, page: PageRef, config: Config): PersonView[] =>
+/** そのページに指摘のある人 */
+export const peopleOn = (board: Board, page: PageRef, config: Config): Person[] =>
   listPeople(board, entriesOn(board, page, config));
 
-/** そのページに出す指摘。表示をOFFにした人の分は除く */
+/** そのページの指摘。表示をOFFにしたものも、戻せるように入れる */
 export function listFor(board: Board, page: PageRef, config: Config): Posted[] {
   return entriesOn(board, page, config)
-    .filter(({ author }) => !board.hidden.includes(author))
     .sort((a, b) => compare(a.annotation, b.annotation))
     .map(({ author, annotation, stage }) => {
       const mine = canModify(author, ownId(board));
@@ -215,6 +239,7 @@ export function listFor(board: Board, page: PageRef, config: Config): Posted[] {
         stage,
         mine,
         canShare: stage === "draft" && board.team !== null,
+        hidden: board.itemHidden[annotation.id] ?? board.hidden.includes(author),
       };
     });
 }
@@ -235,7 +260,10 @@ export function summarize(board: Board): Sharing {
     drafts: board.drafts.length,
     waiting: Object.keys(board.outbox).length,
     shared: Object.keys(board.shared.items).length,
-    people: listPeople(board, allEntries(board)),
+    people: listPeople(board, allEntries(board)).map((person) => ({
+      ...person,
+      hidden: board.hidden.includes(person.id),
+    })),
     config: board.team?.config ?? null,
   };
 }

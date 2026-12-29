@@ -132,6 +132,8 @@ export interface Posted {
   mine: boolean;
   /** 吹き出しに「共有する」を出すか。参加するまでは、下書きでも出さない */
   canShare: boolean;
+  /** このPCで表示をOFFにしているか（F-07） */
+  hidden: boolean;
 }
 
 /** 指摘のある人と、このPCで表示をOFFにしているか（F-07） */

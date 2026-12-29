@@ -8,10 +8,10 @@
     return checking;
   }
   async function findOutdated() {
-    if (chrome.runtime.getManifest().version !== "0.3.4") return true;
+    if (chrome.runtime.getManifest().version !== "0.3.5") return true;
     try {
       const reply = await chrome.runtime.sendMessage({ type: "getVersion" });
-      return !reply?.ok || reply.value !== "0.3.4";
+      return !reply?.ok || reply.value !== "0.3.5";
     } catch {
       return false;
     }
@@ -676,6 +676,39 @@
     return sharedWidth > 0 && sharedHeight > 0 && sharedWidth * sharedHeight >= width * height * 0.9;
   }
 
+  // src/core/overlap.ts
+  var MIN_SIZE = 12;
+  var MIN_SHARE = 1 / 3;
+  function groupOverlapping(places) {
+    const groups = [];
+    places.forEach((boxes, i) => {
+      const isTouching = (group) => group.some((j) => boxes.some((box) => places[j].some((other) => isOverlapping(box, other))));
+      const touching = groups.filter(isTouching);
+      const [first, ...others] = touching;
+      if (!first) {
+        groups.push([i]);
+        return;
+      }
+      first.push(...others.flat(), i);
+      first.sort((a, b) => a - b);
+      for (const other of others) groups.splice(groups.indexOf(other), 1);
+    });
+    return groups;
+  }
+  function isOverlapping(a, b) {
+    const [first, second] = [enlarge(a), enlarge(b)];
+    const width = Math.min(first.right, second.right) - Math.max(first.left, second.left);
+    const height = Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top);
+    if (width <= 0 || height <= 0) return false;
+    return width * height >= Math.min(sizeOf(first), sizeOf(second)) * MIN_SHARE;
+  }
+  function enlarge({ left, top, width, height }) {
+    const x = Math.max(MIN_SIZE - width, 0) / 2;
+    const y = Math.max(MIN_SIZE - height, 0) / 2;
+    return { left: left - x, top: top - y, right: left + width + x, bottom: top + height + y };
+  }
+  var sizeOf = ({ left, top, right, bottom }) => (right - left) * (bottom - top);
+
   // src/core/width.ts
   function describeWidthGap(recorded, current) {
     if (Math.abs(recorded - current) <= Math.max(recorded, current) * 0.25) return null;
@@ -904,7 +937,7 @@
 
 button, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
-button:focus-visible, textarea:focus-visible, .people input:focus-visible, .kinds input:focus-visible + span {
+button:focus-visible, textarea:focus-visible, .visibility input:focus-visible, .kinds input:focus-visible + span {
   outline: 2px solid #b45309; outline-offset: 1px;
 }
 
@@ -914,6 +947,8 @@ button:focus-visible, textarea:focus-visible, .people input:focus-visible, .kind
   border: 2px dashed var(--color); border-radius: min(${CORNER}px, 25%); background: color-mix(in srgb, var(--color) 6%, transparent);
   box-shadow: 0 0 0 1px rgb(255 255 255 / .6);
 }
+.area.pointed { border-style: solid; background: color-mix(in srgb, var(--color) 22%, transparent); }
+.balloon.pointed, .pointed .dot { outline: 3px solid color-mix(in srgb, var(--color) 45%, transparent); }
 .dot, .point::after {
   position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; padding: 0;
   border: 2px solid #fff; border-radius: 50%; background: var(--color);
@@ -967,10 +1002,14 @@ button:focus-visible, textarea:focus-visible, .people input:focus-visible, .kind
   box-shadow: 0 8px 28px rgb(0 0 0 / .22);
 }
 .close {
-  position: sticky; top: 0; float: right; width: 28px; height: 28px; margin: -10px -10px 0 8px; padding: 0;
+  position: sticky; top: -10px; float: right; width: 28px; height: 28px; margin: -10px -10px 0 8px; padding: 0;
   border: 0; border-radius: 6px; background: #fff; color: #59636e; font-size: 20px; line-height: 28px;
 }
-.close:hover { background: #eaeef2; color: #1f2328; }
+.hide {
+  float: right; height: 28px; margin: -10px -6px 0 4px; padding: 0 6px;
+  border: 0; border-radius: 6px; background: none; color: #59636e; font-size: 12px;
+}
+.close:hover, .hide:hover { background: #eaeef2; color: #1f2328; }
 .form { display: grid; gap: 10px; width: fit-content; min-width: 300px; max-width: calc(100vw - 16px); }
 .form label { display: grid; gap: 3px; }
 .form, .form label, .bug-fields { grid-template-columns: minmax(0, 1fr); }
@@ -1013,16 +1052,23 @@ textarea {
   box-shadow: 0 2px 8px rgb(0 0 0 / .18);
 }
 .missing-toggle { right: 16px; border: 1.5px dashed #b45309; background: #fffbeb; }
-.people-toggle { left: 16px; }
-.people { left: 16px; bottom: 60px; width: 220px; max-height: min(420px, calc(100vh - 80px)); }
-.people ul { margin: 6px 0 0; padding: 0; list-style: none; }
-.people label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; overflow-wrap: anywhere; }
-.people input {
-  appearance: none; display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 0;
+.visibility-toggle { left: 16px; }
+.visibility { --color: #1f2328; left: 16px; bottom: 60px; width: 260px; max-height: min(480px, calc(100vh - 80px)); }
+.visibility h2 { margin: 12px 0 2px; color: #59636e; font-size: 11px; font-weight: 600; }
+.visibility ul { margin: 0; padding: 0; list-style: none; }
+.visibility ul ul { padding-left: 26px; }
+.visibility label { display: flex; align-items: flex-start; gap: 8px; padding: 4px; border-radius: 6px; cursor: pointer; }
+.visibility label:hover { background: #f0f3f6; }
+.visibility label > span { min-width: 0; overflow-wrap: anywhere; }
+.visibility .line { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.visibility input {
+  appearance: none; display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 1px 0 0;
   border: 2px solid var(--color); border-radius: 4px; background: #fff; cursor: pointer;
 }
-.people input:checked { background: var(--color); }
-.people input:checked::before { content: "✓"; color: #fff; font-size: 13px; font-weight: 700; line-height: 1; }
+.visibility input:is(:checked, :indeterminate) { background: var(--color); }
+.visibility input::before { color: #fff; font-size: 13px; font-weight: 700; line-height: 1; }
+.visibility input:checked::before { content: "✓"; }
+.visibility input:indeterminate::before { content: "–"; }
 .missing { right: 16px; bottom: 60px; width: 320px; max-height: min(420px, calc(100vh - 80px)); }
 .missing ul { margin: 0; padding: 0; list-style: none; }
 .missing li { margin-top: 10px; padding-top: 10px; border-top: 1px solid #d0d7de; }
@@ -1119,7 +1165,7 @@ textarea {
     return { node: h("div", { className: mark?.place.area ? "selected area" : "selected point", hidden: true }), mark };
   }
   function updateFrame({ node, mark }) {
-    const size = mark && sizeOf(mark.element);
+    const size = mark && sizeOf2(mark.element);
     node.hidden = !size?.width || !size.height;
     if (!mark || node.hidden) return;
     const [box] = boxesOf(mark);
@@ -1138,7 +1184,7 @@ textarea {
     node.style.setProperty("--color", color);
   }
   var screenSize = () => ({ width: innerWidth, height: innerHeight });
-  function sizeOf(node) {
+  function sizeOf2(node) {
     const { width, height } = node.getBoundingClientRect();
     return { width, height };
   }
@@ -1225,6 +1271,115 @@ textarea {
     }
   };
 
+  // src/content/visibility.ts
+  var VisibilityList = class {
+    constructor(layer, handlers) {
+      this.layer = layer;
+      this.handlers = handlers;
+      this.panel = h(
+        "section",
+        { className: "card visibility", hidden: true },
+        closeButton(() => this.open(false)),
+        h("strong", {}, "表示する指摘"),
+        this.content
+      );
+      this.toggle.addEventListener("click", () => this.open(this.panel.hidden === true));
+      layer.root.append(this.panel, this.toggle);
+    }
+    layer;
+    handlers;
+    toggle = h("button", { type: "button", className: "corner visibility-toggle", hidden: true });
+    content = h("div");
+    panel;
+    rows = [];
+    items = [];
+    shown = "";
+    /** 切り替えを保存している途中の数 */
+    saving = 0;
+    /** groups は、重なっているものどうしをまとめた指摘 */
+    update(people, groups) {
+      this.items = groups.flat();
+      const key = JSON.stringify([
+        people,
+        groups.map(
+          (group) => group.map(({ annotation, author, stage }) => [annotation.id, annotation.kind, annotation.comment, author, stage])
+        )
+      ]);
+      if (key !== this.shown) {
+        this.shown = key;
+        this.rows = [];
+        this.content.replaceChildren(...this.createContent(people, groups));
+      }
+      this.toggle.hidden = this.items.length < 2 && !this.items.some(({ hidden }) => hidden);
+      if (this.toggle.hidden) this.open(false);
+      this.showState();
+    }
+    showState() {
+      if (this.saving > 0) return;
+      const shown = new Set(this.items.filter(({ hidden }) => !hidden).map(({ annotation }) => annotation.id));
+      for (const { box, ids } of this.rows) {
+        const count = ids.filter((id) => shown.has(id)).length;
+        box.checked = count === ids.length;
+        box.indeterminate = count > 0 && count < ids.length;
+      }
+      this.toggle.textContent = `表示する指摘 ${shown.size}/${this.items.length}`;
+    }
+    open(open) {
+      if (open === !this.panel.hidden) return;
+      this.panel.hidden = !open;
+      this.toggle.ariaExpanded = String(open);
+      if (open) this.handlers.onOpen();
+      else this.handlers.onPoint([]);
+    }
+    createContent(people, groups) {
+      const persons = people.map((person) => {
+        const ids = this.items.filter(({ author }) => author.id === person.id).map(({ annotation }) => annotation.id);
+        const run = (hidden) => this.handlers.onHidePerson(person.id, hidden);
+        return h("li", {}, this.createRow(ids, run, person.color, `${person.name}（${ids.length}件）`));
+      });
+      const places = groups.map((group) => {
+        const items = group.map((item) => this.createItem(item));
+        if (items.length === 1) return items[0];
+        const label = this.createIdsRow(group, null, `重なっている場所（${group.length}件）`);
+        return h("li", {}, label, h("ul", {}, ...items));
+      });
+      return [
+        ...persons.length > 0 ? [h("h2", {}, "人ごと"), h("ul", {}, ...persons)] : [],
+        h("h2", {}, "場所と吹き出しごと"),
+        h("ul", {}, ...places)
+      ];
+    }
+    createItem(item) {
+      const { annotation, author } = item;
+      const meta = h("span", { className: "meta line" }, `${describeSource(item)}・${KIND_LABELS[annotation.kind]}`);
+      const comment = h("span", { className: "line" }, annotation.comment);
+      return h("li", {}, this.createIdsRow([item], author.color, meta, comment));
+    }
+    createIdsRow(items, color, ...label) {
+      const ids = items.map(({ annotation }) => annotation.id);
+      return this.createRow(ids, (hidden) => this.handlers.onHide(ids, hidden), color, ...label);
+    }
+    createRow(ids, run, color, ...label) {
+      const box = h("input", { type: "checkbox" });
+      box.addEventListener("change", async () => {
+        this.saving++;
+        try {
+          await run(!box.checked);
+        } catch (error) {
+          this.layer.notify(error instanceof Error ? error.message : "切り替えられませんでした。");
+        }
+        this.saving--;
+        this.showState();
+      });
+      this.rows.push({ box, ids });
+      const row = h("label", {}, box, h("span", {}, ...label));
+      if (color !== null) setColor(row, colorOf(color));
+      for (const type of ["pointerenter", "focusin"]) row.addEventListener(type, () => this.handlers.onPoint(ids));
+      for (const type of ["pointerleave", "focusout"]) row.addEventListener(type, () => this.handlers.onPoint([]));
+      return row;
+    }
+  };
+
   // src/content/bubbles.ts
   var SVG = "http://www.w3.org/2000/svg";
   var MISSING_DELAY = 1e3;
@@ -1235,6 +1390,14 @@ textarea {
       this.lines.setAttribute("class", "lines");
       this.layer.root.append(this.lines, this.marks, this.balloons);
       this.missingList = new MissingList(layer, handlers);
+      this.visibilityList = new VisibilityList(layer, {
+        ...handlers,
+        onOpen: () => this.updateVisibility(),
+        onPoint: (ids) => {
+          this.pointed = ids;
+          this.reposition();
+        }
+      });
     }
     layer;
     handlers;
@@ -1248,14 +1411,19 @@ textarea {
     marks = h("div");
     balloons = h("div");
     missingList;
+    visibilityList;
+    people = [];
+    /** 一覧で選んでいる指摘。どこの指摘か分かるように、隠していても枠を出す */
+    pointed = [];
     /** 読んでいる途中や、動かしている途中か */
     get isBusy() {
       const isMoving = this.bubbles.some(({ grabbed, saving }) => grabbed || saving > 0);
       return this.detail !== null || isMoving || this.missingList.isOpen;
     }
     /** 変わったものだけを作り直し、ほかの吹き出しをちらつかせない */
-    async show(items) {
+    async show(items, people) {
       this.closeDetail();
+      this.people = people;
       const old = this.bubbles;
       this.bubbles = items.map((item) => {
         const previous = old.find(({ annotation }) => annotation.id === item.annotation.id);
@@ -1287,6 +1455,7 @@ textarea {
           this.resolveAgain = false;
           await Promise.all(this.spots().map(locate));
           this.reposition();
+          this.updateVisibility();
         }
       } finally {
         this.resolving = false;
@@ -1301,11 +1470,15 @@ textarea {
         })
       );
       const visible = this.bubbles.map((bubble, i) => {
+        const isHidden = bubble.source.hidden;
+        const isPointed = this.pointed.includes(bubble.annotation.id);
+        bubble.balloon.classList.toggle("pointed", isPointed);
         const found = bubble.spots.flatMap((spot, j) => {
           const placement = placements[i][j];
           if (placement) spot.status = placement.status;
           spot.missingSince = isMissing(spot) ? spot.missingSince ?? performance.now() : null;
-          spot.node.hidden = placement?.status !== "visible";
+          spot.node.hidden = placement?.status !== "visible" || isHidden && !isPointed;
+          spot.node.classList.toggle("pointed", isPointed);
           if (placement?.status !== "visible") return [];
           moveTo(spot.node, placement.shown);
           spot.rest.hidden = !placement.rest;
@@ -1313,14 +1486,14 @@ textarea {
           return [placement];
         });
         updateText(bubble);
-        bubble.balloon.hidden = found.length === 0;
-        return found;
+        bubble.balloon.hidden = isHidden || found.length === 0;
+        return isHidden ? [] : found;
       });
       const isLong = this.bubbles.map(({ excerpt }) => excerpt.scrollHeight > excerpt.clientHeight + 1);
       this.bubbles.forEach(({ more }, i) => {
         more.hidden = !isLong[i];
       });
-      const sizes = this.bubbles.map(({ balloon }) => sizeOf(balloon));
+      const sizes = this.bubbles.map(({ balloon }) => sizeOf2(balloon));
       const lines = [];
       this.bubbles.forEach((bubble, i) => {
         const [first, ...others] = visible[i];
@@ -1341,7 +1514,7 @@ textarea {
         lines.push(...drawLine("leader", shown, opened ?? balloon, bubble));
       });
       this.lines.replaceChildren(...lines);
-      this.missingList.update(this.bubbles.flatMap(toMissingItem));
+      this.missingList.update(this.bubbles.filter(({ source }) => !source.hidden).flatMap(toMissingItem));
       if (this.detail && !this.detail.bubble.view) this.closeDetail();
     }
     closeDetail() {
@@ -1351,6 +1524,12 @@ textarea {
       this.detail.bubble.balloon.classList.remove("opened");
       this.detail = null;
       this.reposition();
+    }
+    /** 表示を切り替える一覧を、今の並びと重なりに合わせる */
+    updateVisibility() {
+      const sorted = [...this.bubbles].sort(comparePlace);
+      const groups = groupOverlapping(sorted.map(boxesOfBubble));
+      this.visibilityList.update(this.people, groups.map((group) => group.map((i) => sorted[i].source)));
     }
     spots() {
       return this.bubbles.flatMap((bubble) => bubble.spots);
@@ -1393,6 +1572,19 @@ textarea {
         return { target, element: null, ranges: [], status: "notFound", changes: [], missingSince: null, node, rest };
       });
       return bubble;
+    }
+    hideButton({ id }) {
+      const title = "自分の画面でだけ、この吹き出しを隠します";
+      const button = h("button", { type: "button", className: "hide", title }, "隠す");
+      button.addEventListener("click", async () => {
+        try {
+          await this.handlers.onHide([id], true);
+          this.layer.notify("隠しました。左下の「表示する指摘」から、また出せます。");
+        } catch (error) {
+          this.layer.notify(error instanceof Error ? error.message : "隠せませんでした。");
+        }
+      });
+      return button;
     }
     shareButton(annotation) {
       const button = h("button", { type: "button", className: "share" }, "共有する");
@@ -1451,6 +1643,7 @@ textarea {
         "div",
         { className: "card detail" },
         closeButton(() => this.closeDetail()),
+        this.hideButton(annotation),
         handle,
         h("p", { className: "comment" }, annotation.comment),
         field("操作手順", annotation.steps),
@@ -1480,7 +1673,7 @@ textarea {
     placeDetail({ bubble, card, moved }) {
       if (!bubble.view) return null;
       const { mark, balloon } = bubble.view;
-      const size = sizeOf(card);
+      const size = sizeOf2(card);
       const box = moved ? placeBalloon(size, mark, bubble.annotation.balloon, screenSize()) : placeDetail(size, balloon, mark, screenSize());
       placeAt(card, box);
       return box;
@@ -1524,6 +1717,17 @@ textarea {
     ) : [];
     spot.element = result.element;
     spot.ranges = spot.target.text ? findRanges(result.element, spot.target.text) : [];
+  }
+  function boxesOfBubble({ spots }) {
+    const first = spots.find(({ status }) => status === "visible" || status === "offscreen");
+    const mark = first && toMark(first);
+    return mark ? boxesOf(mark).filter((box) => box !== void 0) : [];
+  }
+  function comparePlace(a, b) {
+    const [from, to] = [a, b].map(({ spots }) => spots.find(({ element }) => element)?.element);
+    if (!from || !to) return Number(!from) - Number(!to);
+    if (from === to) return 0;
+    return from.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
   }
   function toMark({ element, target, ranges }) {
     return element && { element, place: target, ranges };
@@ -1649,7 +1853,7 @@ textarea {
     }
     arrange() {
       if (!this.card || this.card.hidden) return;
-      placeAt(this.card, placeForm(sizeOf(this.card), this.place, screenSize()));
+      placeAt(this.card, placeForm(sizeOf2(this.card), this.place, screenSize()));
     }
     open({ at, initial, saveLabel, onAddTarget, onSave, onClose }) {
       this.close();
@@ -1699,9 +1903,9 @@ textarea {
         this.arrange();
       };
       card.addEventListener("pointerdown", () => {
-        const before = sizeOf(card);
+        const before = sizeOf2(card);
         const settle = () => {
-          if (!isEqual(sizeOf(card), before)) this.arrange();
+          if (!isEqual(sizeOf2(card), before)) this.arrange();
         };
         window.addEventListener("pointerup", settle, { capture: true, once: true });
       });
@@ -1735,71 +1939,6 @@ textarea {
       (initial ? comment : radios[0])?.focus();
     }
   };
-
-  // src/content/people.ts
-  var PeopleList = class {
-    constructor(layer, onChange) {
-      this.layer = layer;
-      this.onChange = onChange;
-      this.panel = h(
-        "section",
-        { className: "card people", hidden: true },
-        closeButton(() => this.open(false)),
-        h("strong", {}, "表示する人"),
-        this.list
-      );
-      this.toggle.addEventListener("click", () => this.open(this.panel.hidden === true));
-      layer.root.append(this.panel, this.toggle);
-    }
-    layer;
-    onChange;
-    toggle = h("button", { type: "button", className: "corner people-toggle", hidden: true });
-    list = h("ul");
-    panel;
-    people = [];
-    boxes = [];
-    /** 切り替えを保存している途中の数 */
-    saving = 0;
-    update(people) {
-      const isSame = isEqual(people.map(withoutHidden), this.people.map(withoutHidden));
-      this.people = people;
-      if (!isSame) {
-        this.boxes = people.map(() => h("input", { type: "checkbox" }));
-        this.list.replaceChildren(...people.map((person, i) => this.createRow(person, this.boxes[i])));
-      }
-      this.toggle.hidden = people.length < 2 && !people.some(({ hidden }) => hidden);
-      if (this.toggle.hidden) this.open(false);
-      this.showState();
-    }
-    showState() {
-      if (this.saving > 0) return;
-      this.people.forEach(({ hidden }, i) => {
-        this.boxes[i].checked = !hidden;
-      });
-      const shown = this.people.filter(({ hidden }) => !hidden).length;
-      this.toggle.textContent = `表示する人 ${shown}/${this.people.length}`;
-    }
-    open(open) {
-      this.panel.hidden = !open;
-      this.toggle.ariaExpanded = String(open);
-    }
-    createRow({ id, name, color }, box) {
-      box.addEventListener("change", async () => {
-        this.saving++;
-        try {
-          await this.onChange(id, !box.checked);
-        } catch (error) {
-          this.layer.notify(error instanceof Error ? error.message : "切り替えられませんでした。");
-        }
-        this.saving--;
-        this.showState();
-      });
-      const row = h("li", {}, h("label", {}, box, name));
-      setColor(row, colorOf(color));
-      return row;
-    }
-  };
-  var withoutHidden = ({ id, name, color }) => ({ id, name, color });
 
   // src/content/selection.ts
   function select(element, drawn) {
@@ -1847,10 +1986,10 @@ textarea {
   }
 
   // src/content/picker.ts
-  var MIN_SIZE = 14;
+  var MIN_SIZE2 = 14;
   function draw(from, to) {
-    const width = Math.max(Math.abs(to.x - from.x), MIN_SIZE);
-    const height = Math.max(Math.abs(to.y - from.y), MIN_SIZE);
+    const width = Math.max(Math.abs(to.x - from.x), MIN_SIZE2);
+    const height = Math.max(Math.abs(to.y - from.y), MIN_SIZE2);
     return { left: (from.x + to.x - width) / 2, top: (from.y + to.y - height) / 2, width, height };
   }
   var Picker = class {
@@ -2015,22 +2154,22 @@ textarea {
       },
       onMoveBalloon: async ({ id }, balloon) => {
         await send("moveBalloon", { id, balloon });
+      },
+      onHidePerson: async (personId, hidden) => {
+        await send("setHidden", { personId, hidden });
+        await load();
+      },
+      onHide: async (ids, hidden) => {
+        await send("setItemsHidden", { ids, hidden });
+        await load();
       }
-    });
-    const peopleList = new PeopleList(layer, async (personId, hidden) => {
-      await send("setHidden", { personId, hidden });
-      await load();
     });
     async function load(canShow = () => true) {
       const requested = page;
       const { items, people } = await send("listAnnotations", { page: requested });
       if (requested !== page) return;
-      if (!canShow()) {
-        isStale = true;
-        return;
-      }
-      peopleList.update(people);
-      await bubbles.show(items);
+      if (canShow()) await bubbles.show(items, people);
+      else isStale = true;
     }
     const canRefresh = () => !document.hidden && !form.isOpen && !picker.isActive && !bubbles.isBusy;
     async function refresh() {
