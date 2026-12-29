@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, access, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
 
 // --relay のときは、中継だけを1つのファイルにまとめる
@@ -15,16 +15,11 @@ if (process.argv.includes("--relay")) {
   process.exit(0);
 }
 
-const outdir = "dist";
 // 吹き出しは通常、ページから中を読めない closed で作る。自動テストのときだけ open にする。
-const shadowMode = process.argv.includes("--test") ? "open" : "closed";
-
-try {
-  await access("config.json");
-} catch {
-  await cp("config.example.json", "config.json");
-  console.log("config.json がないので、config.example.json から作りました。");
-}
+const test = process.argv.includes("--test");
+const shadowMode = test ? "open" : "closed";
+// dist/ は公開リポジトリに入れて、そのまま配る。ほかの dist-〜/ は入れない
+const outdir = test ? "dist-test" : "dist";
 
 const manifest = JSON.parse(await readFile("manifest.json", "utf8"));
 const { version } = manifest;
@@ -53,10 +48,22 @@ await build({
 
 await Promise.all([
   writeFile(`${outdir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`),
-  cp("config.json", `${outdir}/config.json`),
+  cp("config.example.json", `${outdir}/config.json`),
   cp("src/popup/popup.html", `${outdir}/popup.html`),
   cp("src/popup/popup.css", `${outdir}/popup.css`),
   cp("src/options/options.html", `${outdir}/options.html`),
   cp("src/options/options.css", `${outdir}/options.css`),
 ]);
 console.log(`${outdir}/ に出力しました。`);
+
+// 製品のURLなどを書いた config.json が dist/ から公開されないように、自分用は分けて出す
+if (!test) {
+  const ownDir = "dist-local";
+  await rm(ownDir, { recursive: true, force: true });
+  const ownConfig = await readFile("config.json", "utf8").catch(() => null);
+  if (ownConfig !== null && ownConfig !== (await readFile("config.example.json", "utf8"))) {
+    await cp(outdir, ownDir, { recursive: true });
+    await writeFile(`${ownDir}/config.json`, ownConfig);
+    console.log(`config.json の設定を入れたものを、${ownDir}/ に出力しました。`);
+  }
+}

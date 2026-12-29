@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "product": "example-shop",
+  "defaultBranch": "main",
+  "environments": [
+    { "name": "local", "origin": "http://localhost:3000" },
+    { "name": "staging", "origin": "https://staging.example.com" }
+  ],
+  "pageKeys": {
+    "query": ["id"],
+    "hashRoute": true
+  }
+}

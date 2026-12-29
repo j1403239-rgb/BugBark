@@ -1,0 +1,53 @@
+body {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 20px 80px;
+  font: 14px/1.7 system-ui, "Yu Gothic UI", Meiryo, sans-serif;
+  color: #1f2328;
+  background: #fff;
+}
+h1 { font-size: 22px; }
+h2 { margin: 32px 0 8px; font-size: 16px; }
+p { margin: 0 0 10px; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+label { display: block; margin-bottom: 4px; }
+input, textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid #8c959f;
+  border-radius: 6px;
+  font: inherit;
+}
+input[type="checkbox"] { width: auto; margin: 0 6px 0 0; }
+label.check { margin: 4px 0 14px; }
+form .muted { margin-top: -4px; font-size: 13px; }
+#code, code { font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.02em; }
+button {
+  padding: 5px 12px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #f6f8fa;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button.primary { border-color: #92400e; background: #92400e; color: #fff; }
+button.danger { color: #b91c1c; }
+button:disabled { opacity: 0.5; cursor: default; }
+:focus-visible { outline: 2px solid #b45309; outline-offset: 1px; }
+.problem { margin: 8px 0 0; color: #b91c1c; white-space: pre-line; }
+#help { margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background: #fffbeb; }
+#help ul { margin: 4px 0; padding-left: 20px; }
+.counts { font-size: 22px; font-weight: 600; }
+.counts small { color: #59636e; font-size: 14px; font-weight: 400; }
+#members { margin: 0; padding: 0; list-style: none; }
+#members > li { padding: 12px 0; border-top: 1px solid #d0d7de; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row .grow { flex: 1; min-width: 200px; }
+.device, .invite { margin: 6px 0 0 14px; }
+.state::before { content: "●"; margin-right: 6px; color: #8c959f; }
+.state.on::before { color: #1a7f37; }
+.muted { color: #59636e; }
+.invite code { padding: 3px 8px; border: 1px dashed #b45309; border-radius: 6px; background: #fffbeb; }

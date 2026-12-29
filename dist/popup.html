@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>BugBark</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <h1>BugBark</h1>
+    <main></main>
+    <section id="sharing" hidden>
+      <button type="button" id="share"></button>
+      <p id="share-result" role="status"></p>
+    </section>
+    <section id="people-box" hidden>
+      <h2>表示する人</h2>
+      <ul id="people"></ul>
+    </section>
+    <footer>
+      <p id="relay"></p>
+      <button type="button" id="settings">設定とメンバー</button>
+      <button type="button" id="export">指摘をJSONでダウンロード</button>
+      <p id="export-result" role="status"></p>
+    </footer>
+    <script src="popup.js"></script>
+  </body>
+</html>
