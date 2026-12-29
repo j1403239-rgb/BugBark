@@ -5,6 +5,7 @@ import type {
   Config,
   Environment,
   PageRef,
+  PersonView,
   Point,
   Posted,
   Target,
@@ -22,8 +23,10 @@ export interface Requests {
   getVersion: { args: object; result: string };
   getSession: { args: object; result: Session };
   hash: { args: { texts: string[] }; result: string[] };
-  /** そのページに出す指摘だけに絞ったもの */
-  listAnnotations: { args: { page: PageRef }; result: Posted[] };
+  /** そのページに出す指摘と、そのページに指摘のある人だけに絞ったもの */
+  listAnnotations: { args: { page: PageRef }; result: { items: Posted[]; people: PersonView[] } };
+  /** 人ごとの表示を、このPCだけで切り替える */
+  setHidden: { args: { personId: string; hidden: boolean }; result: null };
   createDraft: { args: { input: AnnotationInput; context: AnnotationContext }; result: Annotation };
   updateAnnotation: {
     args: { id: string; input: AnnotationInput; targets: Target[]; environment?: Environment };

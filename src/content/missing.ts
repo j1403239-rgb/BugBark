@@ -13,7 +13,7 @@ export interface MissingItem extends Located {
 
 /** 「この画面では見つからない指摘」の一覧（F-26）。自動では消さず、どうするかは人が選ぶ */
 export class MissingList {
-  private readonly toggle = h("button", { type: "button", className: "missing-toggle", hidden: true });
+  private readonly toggle = h("button", { type: "button", className: "corner missing-toggle", hidden: true });
   private readonly list = h("ul");
   private readonly panel: HTMLElement;
   private shown = "";

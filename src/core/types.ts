@@ -134,6 +134,11 @@ export interface Posted {
   canShare: boolean;
 }
 
+/** 指摘のある人と、このPCで表示をOFFにしているか（F-07） */
+export interface PersonView extends Person {
+  hidden: boolean;
+}
+
 /** 同じ製品を動かしている場所。例: 手元の開発環境、検証環境 */
 export interface Site {
   name: string;

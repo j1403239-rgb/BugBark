@@ -3,7 +3,7 @@ import { pickPoint } from "./annotation";
 import { isEqual } from "./equal";
 import { cleanPage, isSamePage } from "./page";
 import { canModify } from "./permission";
-import type { Annotation, Config, PageRef, Person, Point, Posted, Stage } from "./types";
+import type { Annotation, Config, PageRef, Person, PersonView, Point, Posted, Stage } from "./types";
 
 /** 共有したが、中継にまだ届いていない変更。null は消したもの */
 export type Outbox = Record<string, Annotation | null>;
@@ -182,12 +182,29 @@ export function personOf({ team }: Board, id: string): Person {
   return known ?? { id, name: team ? "名前の分からない人" : "", color: 0 };
 }
 
+function entriesOn(board: Board, page: PageRef, config: Config): Entry[] {
+  return allEntries(board).filter(({ annotation }) =>
+    isSamePage(cleanPage(annotation.page, config.pageKeys), page, config),
+  );
+}
+
+/** 指摘のある人を、メンバーの順に並べる。参加するまでは、人を区別しない */
+function listPeople(board: Board, entries: Entry[]): PersonView[] {
+  if (!board.team) return [];
+  const authors = [...new Set(entries.map(({ author }) => author))];
+  const order = new Map(board.team.members.map(({ id }, i) => [id, i]));
+  authors.sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
+  return authors.map((id) => ({ ...personOf(board, id), hidden: board.hidden.includes(id) }));
+}
+
+/** そのページに指摘のある人。表示をOFFにした人も入れる */
+export const peopleOn = (board: Board, page: PageRef, config: Config): PersonView[] =>
+  listPeople(board, entriesOn(board, page, config));
+
 /** そのページに出す指摘。表示をOFFにした人の分は除く */
 export function listFor(board: Board, page: PageRef, config: Config): Posted[] {
-  const isHere = ({ annotation }: Entry) =>
-    isSamePage(cleanPage(annotation.page, config.pageKeys), page, config);
-  return allEntries(board)
-    .filter((entry) => !board.hidden.includes(entry.author) && isHere(entry))
+  return entriesOn(board, page, config)
+    .filter(({ author }) => !board.hidden.includes(author))
     .sort((a, b) => compare(a.annotation, b.annotation))
     .map(({ author, annotation, stage }) => {
       const mine = canModify(author, ownId(board));
@@ -208,20 +225,17 @@ export interface Sharing {
   waiting: number;
   shared: number;
   /** 指摘のある人 */
-  people: (Person & { hidden: boolean })[];
+  people: PersonView[];
   /** まだ参加していなければ null */
   config: Config | null;
 }
 
 export function summarize(board: Board): Sharing {
-  const authors = [...new Set(allEntries(board).map(({ author }) => author))];
-  const order = new Map(board.team?.members.map(({ id }, i) => [id, i]));
-  authors.sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
   return {
     drafts: board.drafts.length,
     waiting: Object.keys(board.outbox).length,
     shared: Object.keys(board.shared.items).length,
-    people: board.team ? authors.map((id) => ({ ...personOf(board, id), hidden: board.hidden.includes(id) })) : [],
+    people: listPeople(board, allEntries(board)),
     config: board.team?.config ?? null,
   };
 }

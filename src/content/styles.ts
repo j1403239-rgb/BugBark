@@ -14,8 +14,8 @@ export const STYLES = `
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-.curtain, .dot, .balloon, .card, .missing-toggle { pointer-events: auto; }
-.curtain, .guide, .selected, .area, .card, .bubble, .balloon, .lines, .missing-toggle {
+.curtain, .dot, .balloon, .card, .corner { pointer-events: auto; }
+.curtain, .guide, .selected, .area, .card, .bubble, .balloon, .lines, .corner {
   position: fixed;
   font: 13px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
   color: #1f2328;
@@ -39,7 +39,7 @@ export const STYLES = `
 
 button, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
-button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span {
+button:focus-visible, textarea:focus-visible, .people input:focus-visible, .kinds input:focus-visible + span {
   outline: 2px solid #b45309; outline-offset: 1px;
 }
 
@@ -142,11 +142,22 @@ textarea {
 .actions .danger { color: #b91c1c; margin-right: auto; }
 .actions button:disabled { opacity: .5; cursor: default; }
 
-.missing-toggle {
-  right: 16px; bottom: 16px; padding: 6px 14px;
-  border: 1.5px dashed #b45309; border-radius: 999px; background: #fffbeb;
+/* 画面の隅に置く、一覧を開くボタン */
+.corner {
+  bottom: 16px; padding: 6px 14px; border: 1.5px solid #d0d7de; border-radius: 999px; background: #fff;
   box-shadow: 0 2px 8px rgb(0 0 0 / .18);
 }
+.missing-toggle { right: 16px; border: 1.5px dashed #b45309; background: #fffbeb; }
+.people-toggle { left: 16px; }
+.people { left: 16px; bottom: 60px; width: 220px; max-height: min(420px, calc(100vh - 80px)); }
+.people ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.people label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; overflow-wrap: anywhere; }
+.people input {
+  appearance: none; display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 0;
+  border: 2px solid var(--color); border-radius: 4px; background: #fff; cursor: pointer;
+}
+.people input:checked { background: var(--color); }
+.people input:checked::before { content: "✓"; color: #fff; font-size: 13px; font-weight: 700; line-height: 1; }
 .missing { right: 16px; bottom: 60px; width: 320px; max-height: min(420px, calc(100vh - 80px)); }
 .missing ul { margin: 0; padding: 0; list-style: none; }
 .missing li { margin-top: 10px; padding-top: 10px; border-top: 1px solid #d0d7de; }

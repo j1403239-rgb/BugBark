@@ -1,6 +1,17 @@
 import { createAnnotation, moveBalloon, nextTime, updateAnnotation } from "../core/annotation";
 import { backupFileName, buildBackup, serializeBackup } from "../core/backup";
-import { addDraft, type Board, findMine, isOthers, listFor, moveView, removeMine, replaceMine } from "../core/board";
+import {
+  addDraft,
+  type Board,
+  findMine,
+  isOthers,
+  listFor,
+  moveView,
+  peopleOn,
+  removeMine,
+  replaceMine,
+  setHidden,
+} from "../core/board";
 import { parseConfig } from "../core/config";
 import type { Annotation, Config } from "../core/types";
 import type { Reply, RequestMessage } from "../messages";
@@ -68,8 +79,12 @@ async function handle(message: RequestMessage, sender: chrome.runtime.MessageSen
       // 開いているサイト以外の指摘は、ページ側に渡さない
       if (new URL(sender.url ?? "").origin !== message.page.origin) throw new Error("このページの指摘ではありません。");
       const board = await readBoard();
-      return listFor(board, message.page, await configOf(board));
+      const config = await configOf(board);
+      return { items: listFor(board, message.page, config), people: peopleOn(board, message.page, config) };
     }
+    case "setHidden":
+      await changeBoard((board) => setHidden(board, message.personId, message.hidden));
+      return null;
     case "createDraft": {
       const { defaultBranch, pageKeys } = await configOf(await readBoard());
       const annotation = createAnnotation(message.input, message.context, {

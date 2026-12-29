@@ -9,6 +9,7 @@ import type { Located } from "./actions";
 import { Bubbles } from "./bubbles";
 import { Form } from "./form";
 import { Layer } from "./layer";
+import { PeopleList } from "./people";
 import { Picker } from "./picker";
 import type { Selection } from "./selection";
 
@@ -100,12 +101,21 @@ async function setup(): Promise<App> {
     },
   });
 
+  const peopleList = new PeopleList(layer, async (personId, hidden) => {
+    await send("setHidden", { personId, hidden });
+    await load();
+  });
+
   async function load(canShow = () => true): Promise<void> {
     const requested = page;
-    const items = await send("listAnnotations", { page: requested });
+    const { items, people } = await send("listAnnotations", { page: requested });
     if (requested !== page) return;
-    if (canShow()) await bubbles.show(items);
-    else isStale = true;
+    if (!canShow()) {
+      isStale = true;
+      return;
+    }
+    peopleList.update(people);
+    await bubbles.show(items);
   }
 
   /** 書いている途中や読んでいる途中は、画面を変えない（F-12） */

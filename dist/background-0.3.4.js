@@ -306,9 +306,21 @@
     const known = team?.members.find((member) => member.id === id);
     return known ?? { id, name: team ? "名前の分からない人" : "", color: 0 };
   }
+  function entriesOn(board, page2, config) {
+    return allEntries(board).filter(
+      ({ annotation }) => isSamePage(cleanPage(annotation.page, config.pageKeys), page2, config)
+    );
+  }
+  function listPeople(board, entries) {
+    if (!board.team) return [];
+    const authors = [...new Set(entries.map(({ author }) => author))];
+    const order = new Map(board.team.members.map(({ id }, i) => [id, i]));
+    authors.sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
+    return authors.map((id) => ({ ...personOf(board, id), hidden: board.hidden.includes(id) }));
+  }
+  var peopleOn = (board, page2, config) => listPeople(board, entriesOn(board, page2, config));
   function listFor(board, page2, config) {
-    const isHere = ({ annotation }) => isSamePage(cleanPage(annotation.page, config.pageKeys), page2, config);
-    return allEntries(board).filter((entry) => !board.hidden.includes(entry.author) && isHere(entry)).sort((a, b) => compare(a.annotation, b.annotation)).map(({ author, annotation, stage }) => {
+    return entriesOn(board, page2, config).filter(({ author }) => !board.hidden.includes(author)).sort((a, b) => compare(a.annotation, b.annotation)).map(({ author, annotation, stage }) => {
       const mine = canModify(author, ownId(board));
       const moved = mine ? void 0 : board.balloons[annotation.id];
       return {
@@ -321,14 +333,11 @@
     });
   }
   function summarize(board) {
-    const authors = [...new Set(allEntries(board).map(({ author }) => author))];
-    const order = new Map(board.team?.members.map(({ id }, i) => [id, i]));
-    authors.sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
     return {
       drafts: board.drafts.length,
       waiting: Object.keys(board.outbox).length,
       shared: Object.keys(board.shared.items).length,
-      people: board.team ? authors.map((id) => ({ ...personOf(board, id), hidden: board.hidden.includes(id) })) : [],
+      people: listPeople(board, allEntries(board)),
       config: board.team?.config ?? null
     };
   }
@@ -1085,7 +1094,7 @@
     await storageLocked;
     switch (message.type) {
       case "getVersion":
-        return "0.3.3";
+        return "0.3.4";
       case "getSession": {
         const board = await readBoard();
         return { joined: board.team !== null, config: await configOf(board) };
@@ -1095,8 +1104,12 @@
       case "listAnnotations": {
         if (new URL(sender.url ?? "").origin !== message.page.origin) throw new Error("このページの指摘ではありません。");
         const board = await readBoard();
-        return listFor(board, message.page, await configOf(board));
+        const config = await configOf(board);
+        return { items: listFor(board, message.page, config), people: peopleOn(board, message.page, config) };
       }
+      case "setHidden":
+        await changeBoard((board) => setHidden(board, message.personId, message.hidden));
+        return null;
       case "createDraft": {
         const { defaultBranch, pageKeys } = await configOf(await readBoard());
         const annotation = createAnnotation(message.input, message.context, {

@@ -6,6 +6,7 @@ import {
   findMine,
   listFor,
   moveView,
+  peopleOn,
   receiveChanges,
   receiveTeam,
   removeMine,
@@ -162,6 +163,14 @@ describe("表示の切り替え", () => {
     expect(shown(board)).toEqual(["a:太郎:shared"]);
     expect(summarize(board).people.map(({ name, hidden }) => [name, hidden])).toEqual([["太郎", false], ["花子", true]]);
     expect(shown(setHidden(board, "hanako", false))).toHaveLength(2);
+  });
+
+  it("切り替える一覧には、そのページに指摘のある人だけを、OFFの人も含めて出す", () => {
+    const names = (board: Board, path = page.path) =>
+      peopleOn(board, { ...page, path }, config).map(({ name, hidden }) => [name, hidden]);
+    expect(names(setHidden(withBoth, "hanako", true))).toEqual([["太郎", false], ["花子", true]]);
+    expect(names(withBoth, "/other")).toEqual([]);
+    expect(names(addDraft(EMPTY_BOARD, a))).toEqual([]);
   });
 
   it("設定した環境どうしなら、場所が違っても同じページの指摘を出す", () => {

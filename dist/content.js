@@ -8,10 +8,10 @@
     return checking;
   }
   async function findOutdated() {
-    if (chrome.runtime.getManifest().version !== "0.3.3") return true;
+    if (chrome.runtime.getManifest().version !== "0.3.4") return true;
     try {
       const reply = await chrome.runtime.sendMessage({ type: "getVersion" });
-      return !reply?.ok || reply.value !== "0.3.3";
+      return !reply?.ok || reply.value !== "0.3.4";
     } catch {
       return false;
     }
@@ -879,8 +879,8 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-.curtain, .dot, .balloon, .card, .missing-toggle { pointer-events: auto; }
-.curtain, .guide, .selected, .area, .card, .bubble, .balloon, .lines, .missing-toggle {
+.curtain, .dot, .balloon, .card, .corner { pointer-events: auto; }
+.curtain, .guide, .selected, .area, .card, .bubble, .balloon, .lines, .corner {
   position: fixed;
   font: 13px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
   color: #1f2328;
@@ -904,7 +904,7 @@
 
 button, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
-button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span {
+button:focus-visible, textarea:focus-visible, .people input:focus-visible, .kinds input:focus-visible + span {
   outline: 2px solid #b45309; outline-offset: 1px;
 }
 
@@ -1007,11 +1007,22 @@ textarea {
 .actions .danger { color: #b91c1c; margin-right: auto; }
 .actions button:disabled { opacity: .5; cursor: default; }
 
-.missing-toggle {
-  right: 16px; bottom: 16px; padding: 6px 14px;
-  border: 1.5px dashed #b45309; border-radius: 999px; background: #fffbeb;
+/* 画面の隅に置く、一覧を開くボタン */
+.corner {
+  bottom: 16px; padding: 6px 14px; border: 1.5px solid #d0d7de; border-radius: 999px; background: #fff;
   box-shadow: 0 2px 8px rgb(0 0 0 / .18);
 }
+.missing-toggle { right: 16px; border: 1.5px dashed #b45309; background: #fffbeb; }
+.people-toggle { left: 16px; }
+.people { left: 16px; bottom: 60px; width: 220px; max-height: min(420px, calc(100vh - 80px)); }
+.people ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.people label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; overflow-wrap: anywhere; }
+.people input {
+  appearance: none; display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 0;
+  border: 2px solid var(--color); border-radius: 4px; background: #fff; cursor: pointer;
+}
+.people input:checked { background: var(--color); }
+.people input:checked::before { content: "✓"; color: #fff; font-size: 13px; font-weight: 700; line-height: 1; }
 .missing { right: 16px; bottom: 60px; width: 320px; max-height: min(420px, calc(100vh - 80px)); }
 .missing ul { margin: 0; padding: 0; list-style: none; }
 .missing li { margin-top: 10px; padding-top: 10px; border-top: 1px solid #d0d7de; }
@@ -1151,7 +1162,7 @@ textarea {
       layer.root.append(this.panel, this.toggle);
     }
     handlers;
-    toggle = h("button", { type: "button", className: "missing-toggle", hidden: true });
+    toggle = h("button", { type: "button", className: "corner missing-toggle", hidden: true });
     list = h("ul");
     panel;
     shown = "";
@@ -1725,6 +1736,71 @@ textarea {
     }
   };
 
+  // src/content/people.ts
+  var PeopleList = class {
+    constructor(layer, onChange) {
+      this.layer = layer;
+      this.onChange = onChange;
+      this.panel = h(
+        "section",
+        { className: "card people", hidden: true },
+        closeButton(() => this.open(false)),
+        h("strong", {}, "表示する人"),
+        this.list
+      );
+      this.toggle.addEventListener("click", () => this.open(this.panel.hidden === true));
+      layer.root.append(this.panel, this.toggle);
+    }
+    layer;
+    onChange;
+    toggle = h("button", { type: "button", className: "corner people-toggle", hidden: true });
+    list = h("ul");
+    panel;
+    people = [];
+    boxes = [];
+    /** 切り替えを保存している途中の数 */
+    saving = 0;
+    update(people) {
+      const isSame = isEqual(people.map(withoutHidden), this.people.map(withoutHidden));
+      this.people = people;
+      if (!isSame) {
+        this.boxes = people.map(() => h("input", { type: "checkbox" }));
+        this.list.replaceChildren(...people.map((person, i) => this.createRow(person, this.boxes[i])));
+      }
+      this.toggle.hidden = people.length < 2 && !people.some(({ hidden }) => hidden);
+      if (this.toggle.hidden) this.open(false);
+      this.showState();
+    }
+    showState() {
+      if (this.saving > 0) return;
+      this.people.forEach(({ hidden }, i) => {
+        this.boxes[i].checked = !hidden;
+      });
+      const shown = this.people.filter(({ hidden }) => !hidden).length;
+      this.toggle.textContent = `表示する人 ${shown}/${this.people.length}`;
+    }
+    open(open) {
+      this.panel.hidden = !open;
+      this.toggle.ariaExpanded = String(open);
+    }
+    createRow({ id, name, color }, box) {
+      box.addEventListener("change", async () => {
+        this.saving++;
+        try {
+          await this.onChange(id, !box.checked);
+        } catch (error) {
+          this.layer.notify(error instanceof Error ? error.message : "切り替えられませんでした。");
+        }
+        this.saving--;
+        this.showState();
+      });
+      const row = h("li", {}, h("label", {}, box, name));
+      setColor(row, colorOf(color));
+      return row;
+    }
+  };
+  var withoutHidden = ({ id, name, color }) => ({ id, name, color });
+
   // src/content/selection.ts
   function select(element, drawn) {
     const { width, height } = element.getBoundingClientRect();
@@ -1941,12 +2017,20 @@ textarea {
         await send("moveBalloon", { id, balloon });
       }
     });
+    const peopleList = new PeopleList(layer, async (personId, hidden) => {
+      await send("setHidden", { personId, hidden });
+      await load();
+    });
     async function load(canShow = () => true) {
       const requested = page;
-      const items = await send("listAnnotations", { page: requested });
+      const { items, people } = await send("listAnnotations", { page: requested });
       if (requested !== page) return;
-      if (canShow()) await bubbles.show(items);
-      else isStale = true;
+      if (!canShow()) {
+        isStale = true;
+        return;
+      }
+      peopleList.update(people);
+      await bubbles.show(items);
     }
     const canRefresh = () => !document.hidden && !form.isOpen && !picker.isActive && !bubbles.isBusy;
     async function refresh() {
