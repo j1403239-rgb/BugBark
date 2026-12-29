@@ -3,3 +3,5 @@ relay/linux/* text eol=lf
 # コンテナの中で使うファイルも、改行を変えない
 Dockerfile text eol=lf
 compose.yaml text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
