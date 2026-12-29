@@ -3,6 +3,7 @@ import { connect as connectTcp } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { decodeInvite } from "../../src/sync/invite";
 import { Store } from "../src/store";
 import { adminCode, connect, http, memberOf, redeem, refusal, start, team, until } from "./helpers";
 
@@ -179,5 +180,60 @@ describe("中継のPCの画面", () => {
     socket.onclose = () => (closed = true);
     socket.onopen = () => socket.send(JSON.stringify({ id: 1, type: "invite", names: ["x"] }));
     await until(() => closed);
+  });
+});
+
+describe("Dockerで動かしたとき", () => {
+  const startInContainer = async () => {
+    const server = await start(undefined, 0, undefined, 0);
+    const admin = { ...server.relay, port: server.relay.adminPort! };
+    const post = (path: string, body: object) =>
+      http(admin, "POST", path, JSON.stringify(body), { origin: `http://127.0.0.1:${admin.port}` });
+    return { ...server, admin, post };
+  };
+
+  it("みんながつなぐポートでは、このPCから開いても管理者の画面を出さない", async () => {
+    const { relay } = await startInContainer();
+    const host = `localhost:${relay.port}`;
+    expect((await http(relay, "GET", "/", "", { host })).text).toContain("つながりました");
+    expect((await http(relay, "GET", "/status", "", { host })).status).toBe(404);
+    for (const path of ["/admin-code", "/address"]) {
+      expect((await http(relay, "POST", path, "{}", { host, origin: `http://${host}` })).status).toBe(404);
+    }
+  });
+
+  it("管理者の画面も、別サイトの名前やほかのWebページからは使えない", async () => {
+    const { admin } = await startInContainer();
+    const body = JSON.stringify({ address: "192.168.1.10" });
+    expect((await http(admin, "GET", "/status", "", { host: "evil.example" })).status).toBe(404);
+    expect((await http(admin, "GET", "/status", "", { host: "localhost.evil.example:47801" })).status).toBe(404);
+    expect((await http(admin, "POST", "/address", body)).status).toBe(403);
+    expect((await http(admin, "POST", "/address", body, { origin: "https://evil.example" })).status).toBe(403);
+  });
+
+  it("アドレスを入れるまでコードを作れず、入れたアドレスがコードに入る。起動し直しても残る", async () => {
+    const { relay, admin, post, folder } = await startInContainer();
+    expect((await post("/admin-code", { name: "管理者" })).status).toBe(400);
+    for (const address of ["", "0.0.0.0", "relay.local", "192.168.1"]) {
+      expect((await post("/address", { address })).status).toBe(400);
+    }
+    expect((await post("/address", { address: " 192.168.1.10 " })).status).toBe(200);
+    const { address, port } = await decodeInvite(await adminCode(admin));
+    expect({ address, port }).toEqual({ address: "192.168.1.10", port: relay.port });
+    expect((await Store.load(folder)).state.address).toBe("192.168.1.10");
+  });
+
+  it("入れたアドレスで参加でき、次からも同じアドレスでつながる", async () => {
+    const { relay, admin, post } = await startInContainer();
+    await post("/address", { address: "127.0.0.1" });
+    const credentials = await redeem(await adminCode(admin));
+    expect(credentials.place).toEqual({ addresses: ["127.0.0.1"], port: relay.port });
+    expect(await refusal(connect(credentials))).toBe("accepted");
+  });
+
+  it("ふつうに入れた中継では、アドレスを変えられない", async () => {
+    const { relay } = await start();
+    const origin = `http://127.0.0.1:${relay.port}`;
+    expect((await http(relay, "POST", "/address", JSON.stringify({ address: "10.0.0.1" }), { origin })).status).toBe(404);
   });
 });

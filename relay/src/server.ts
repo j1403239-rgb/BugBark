@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { type WebSocket, WebSocketServer } from "ws";
 import { type Channel, createEphemeral, createQueue, type Hello, openChannel } from "../../src/sync/channel";
 import {
@@ -24,6 +24,7 @@ import {
   removeDevice,
   removeMember,
   revokeInvite,
+  setAddress,
   toInfo,
   toTeam,
 } from "./state";
@@ -46,6 +47,7 @@ interface Peer {
 
 export interface Relay {
   port: number;
+  adminPort: number | undefined;
   close: () => Promise<void>;
 }
 
@@ -54,19 +56,27 @@ interface RelayOptions {
   port: number;
   host?: string;
   findPlace: (port: number) => RelayPlace;
+  /**
+   * 管理者の画面を出す、別のポート。Dockerで動かすときに使う。
+   * コンテナの中からは、どのPCから開かれたのかも、ほかのPCからつなぐアドレスも分からない。
+   * そのため、このポートをこのPCだけに開くことで守り、アドレスは画面で入れてもらう。
+   */
+  adminPort?: number;
   /** テストで短くする */
   silenceLimit?: number;
 }
 
 export async function startRelay(options: RelayOptions): Promise<Relay> {
-  const { store, silenceLimit = SILENCE_LIMIT } = options;
+  const { store, adminPort, silenceLimit = SILENCE_LIMIT } = options;
+  const inContainer = adminPort !== undefined;
   const { state } = store;
   const peers = new Set<Peer>();
   /** 鍵を渡したが、その鍵ではまだつながってきていないPC。途中で切れても、招待コードを使い直せる */
   const joining = new Map<string, { device: ReturnType<typeof createDevice>; inviteId: string }>();
   let port = options.port;
 
-  const place = () => options.findPlace(port);
+  const place = (): RelayPlace =>
+    inContainer ? { addresses: state.address ? [state.address] : [], port } : options.findPlace(port);
   const connectedDevices = () => {
     const connected = new Map<string, string>();
     for (const { deviceId, since } of peers) {
@@ -270,6 +280,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
 
   /** 中継のPCの画面から、管理者用のコードを作る。すでにいる人なら、PCを足す */
   async function createAdminCode(name: string): Promise<void> {
+    if (inContainer && !state.address) throw new Error("先に、ほかのPCからつなぐアドレスを入れてください。");
     const known = state.members.find((member) => !member.removed && member.name === name.trim());
     const member = known ?? addMember(state, name, true);
     member.admin = true;
@@ -282,7 +293,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     await saveAndAnnounce();
   }
 
-  async function handleHttp(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  async function handleHttp(request: IncomingMessage, response: ServerResponse, onAdminPort: boolean): Promise<void> {
     const headers = {
       "cache-control": "no-store",
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
@@ -291,7 +302,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     const reply = (status: number, type: string, body: string) =>
       response.writeHead(status, { ...headers, "content-type": `${type}; charset=utf-8` }).end(body);
     const route = `${request.method} ${request.url}`;
-    if (!isLocal(request, port)) {
+    if (!(inContainer ? onAdminPort && hasLocalHost(request) : isLocal(request, port))) {
       return void (route === "GET /" ? reply(200, "text/html", REMOTE_PAGE) : reply(404, "text/plain", ""));
     }
     if (route === "GET /") return void reply(200, "text/html", LOCAL_PAGE);
@@ -304,30 +315,39 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
         devices: devices.map(({ label, online, since }) => ({ label, online, since })),
         code: admin ? (invites.find(({ code }) => code)?.code ?? null) : null,
       }));
-      return void reply(200, "application/json", JSON.stringify({ ...counts, place: place(), members: view }));
+      return void reply(200, "application/json", JSON.stringify({ ...counts, place: place(), asksAddress: inContainer, members: view }));
     }
-    if (route === "POST /admin-code") {
+    if (route === "POST /admin-code" || (route === "POST /address" && inContainer)) {
       // ほかのWebページから勝手に送られたものは受け付けない
       if (request.headers.origin !== `http://${request.headers.host}`) return void reply(403, "text/plain", "");
       let body = "";
       for await (const chunk of request) if ((body += chunk).length > 1000) return void reply(413, "text/plain", "");
       try {
-        await createAdminCode(String(JSON.parse(body).name ?? ""));
+        const { name, address } = JSON.parse(body);
+        if (route === "POST /admin-code") {
+          await createAdminCode(String(name ?? ""));
+        } else {
+          setAddress(state, String(address ?? ""));
+          await saveAndAnnounce();
+        }
         return void reply(200, "application/json", "{}");
       } catch (error) {
-        const text = error instanceof Error ? error.message : "コードを作れませんでした。";
+        const text = error instanceof Error ? error.message : "保存できませんでした。";
         return void reply(400, "application/json", JSON.stringify({ error: text }));
       }
     }
     reply(404, "text/plain", "");
   }
 
-  const http = createServer((request, response) => {
-    handleHttp(request, response).catch((error: unknown) => {
-      console.error("画面を返せませんでした:", error);
-      response.destroy();
+  const createPages = (onAdminPort: boolean) =>
+    createServer((request, response) => {
+      handleHttp(request, response, onAdminPort).catch((error: unknown) => {
+        console.error("画面を返せませんでした:", error);
+        response.destroy();
+      });
     });
-  });
+  const http = createPages(false);
+  const adminPages = createPages(true);
   const sockets = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE });
   sockets.on("connection", (socket) => {
     if (sockets.clients.size <= MAX_CONNECTIONS) return serve(socket);
@@ -335,28 +355,34 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     socket.close();
   });
 
-  await new Promise<void>((resolve, reject) => {
-    http.once("error", reject);
-    http.listen(port, options.host ?? "0.0.0.0", () => {
-      http.off("error", reject);
-      port = (http.address() as { port: number }).port;
-      resolve();
+  const listen = (server: Server, wanted: number) =>
+    new Promise<number>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(wanted, options.host ?? "0.0.0.0", () => {
+        server.off("error", reject);
+        resolve((server.address() as { port: number }).port);
+      });
     });
-  });
+  port = await listen(http, port);
+  const openedAdminPort = inContainer ? await listen(adminPages, adminPort) : undefined;
 
   return {
     port,
+    adminPort: openedAdminPort,
     close: async () => {
       for (const socket of sockets.clients) socket.terminate();
       await new Promise((resolve) => sockets.close(resolve));
-      const closed = new Promise((resolve) => http.close(resolve));
+      const closed = [http, adminPages].map((server) => new Promise((resolve) => server.close(resolve)));
       // 画面を開いたままのブラウザがいても、待たずに終わる
-      http.closeAllConnections();
-      await closed;
+      for (const server of [http, adminPages]) server.closeAllConnections();
+      await Promise.all(closed);
       await store.save();
     },
   };
 }
+
+/** このPCの名前で開いたか。別サイトの名前を127.0.0.1に向ける攻撃を防ぐ */
+const hasLocalHost = (request: IncomingMessage) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(request.headers.host ?? "");
 
 /** 中継のPC自身のブラウザから開いたか。別サイトの名前を127.0.0.1に向ける攻撃も、Hostを見て防ぐ */
 function isLocal(request: IncomingMessage, port: number): boolean {

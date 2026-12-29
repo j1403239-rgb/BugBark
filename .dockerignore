@@ -1,0 +1,9 @@
+# 中継の組み立てに使うものだけを渡す。設定や、手元の中継のデータは入れない
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!build.mjs
+!src
+!relay
+relay/tests

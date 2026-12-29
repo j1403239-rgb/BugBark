@@ -25,15 +25,30 @@ export const LOCAL_PAGE = `<!doctype html>
 <p class="count" id="count">…</p>
 <p><small id="place"></small></p>
 <ul id="members"></ul>
+<section id="address-section" hidden>
+<h2>ほかのPCからつなぐアドレス</h2>
+<p>このPCの、ネットワークの中でのアドレスを入れてください。招待コードに入ります。</p>
+<form id="address-form"><input id="address" inputmode="decimal" placeholder="192.168.1.10" aria-label="ほかのPCからつなぐアドレス" required> <button>保存</button></form>
+<p class="problem" id="address-problem" role="alert"></p>
+<ul>
+<li><small>Windows: 「設定 &gt; ネットワークとインターネット」で、使っている接続のプロパティにある「IPv4 アドレス」</small></li>
+<li><small>Mac: 「システム設定 &gt; ネットワーク」で、使っている接続の「詳細」にある「IPアドレス」</small></li>
+<li><small>Linux: 端末で hostname -I を実行して、最初に出るもの</small></li>
+<li><small>このPC1台だけで試すとき: 127.0.0.1</small></li>
+</ul>
+</section>
+<section id="code-section" hidden>
 <h2>管理者用の招待コード</h2>
 <p>管理者になる人の名前を入れてください。すでにいる人の名前を入れると、その人のPCを追加します。</p>
 <form id="form"><input id="name" maxlength="40" aria-label="管理者の名前" required> <button>コードを作る</button></form>
 <p class="problem" id="problem" role="alert"></p>
 <div id="codes"></div>
+</section>
 <script>
   const $ = (id) => document.getElementById(id);
   const make = (tag, text, className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
   let shown = "";
+  let address = "";
   async function refresh() {
     let text;
     try { text = await (await fetch("/status")).text(); }
@@ -42,7 +57,12 @@ export const LOCAL_PAGE = `<!doctype html>
     shown = text;
     const status = JSON.parse(text);
     $("count").textContent = "接続中 " + status.onlineMembers + "人（" + status.onlineDevices + "台）";
-    $("place").textContent = "ほかのPCで http://" + (status.place.addresses[0] ?? "?") + ":" + status.place.port + "/ を開くと、つながるか確かめられます。";
+    const known = status.place.addresses[0] ?? "";
+    $("address-section").hidden = !status.asksAddress;
+    $("code-section").hidden = status.asksAddress && !known;
+    // 書きかけのアドレスを消さないよう、保存したものが変わったときだけ入れ直す
+    if (address !== known) $("address").value = address = known;
+    $("place").textContent = status.asksAddress && !known ? "" : "ほかのPCで http://" + (known || "?") + ":" + status.place.port + "/ を開くと、つながるか確かめられます。";
     $("members").replaceChildren(...status.members.map((member) => {
       const item = make("li", member.name + (member.admin ? "（管理者）" : ""));
       if (member.devices.length === 0) item.append(document.createElement("br"), make("small", "まだ参加していません"));
@@ -58,13 +78,17 @@ export const LOCAL_PAGE = `<!doctype html>
       return box;
     }));
   }
-  $("form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const response = await fetch("/admin-code", { method: "POST", body: JSON.stringify({ name: $("name").value }) });
-    $("problem").textContent = response.ok ? "" : (await response.json()).error;
-    if (response.ok) $("name").value = "";
-    refresh();
-  });
+  const onSubmit = (form, problem, path, read, done) =>
+    $(form).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const response = await fetch(path, { method: "POST", body: JSON.stringify(read()) });
+      $(problem).className = response.ok ? "on" : "problem";
+      $(problem).textContent = response.ok ? "" : (await response.json()).error;
+      if (response.ok) done();
+      refresh();
+    });
+  onSubmit("form", "problem", "/admin-code", () => ({ name: $("name").value }), () => ($("name").value = ""));
+  onSubmit("address-form", "address-problem", "/address", () => ({ address: $("address").value }), () => ($("address-problem").textContent = "保存しました。"));
   refresh();
   setInterval(refresh, 2000);
 </script>

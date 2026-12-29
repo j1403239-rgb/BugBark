@@ -26,10 +26,10 @@ export const until = async <T>(check: () => T | undefined | false | null, limit 
   throw new Error("時間内に終わりませんでした");
 };
 
-export async function start(directory?: string, port = 0, silenceLimit?: number) {
+export async function start(directory?: string, port = 0, silenceLimit?: number, adminPort?: number) {
   const folder = directory ?? (await mkdtemp(join(tmpdir(), "bugbark-")));
   const store = await Store.load(folder);
-  const relay = await startRelay({ store, port, host: "127.0.0.1", findPlace, silenceLimit });
+  const relay = await startRelay({ store, port, host: "127.0.0.1", findPlace, silenceLimit, adminPort });
   let open = true;
   const stop = async () => {
     if (open) await relay.close();

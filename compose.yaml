@@ -1,0 +1,18 @@
+name: bugbark
+services:
+  relay:
+    build: .
+    # PCを起動すると自動で動き始め、止まっても動き直す
+    restart: unless-stopped
+    ports:
+      - "47800:47800"
+      # 管理者の画面。ほかのPCから開かれないよう、127.0.0.1 を外さない
+      - "127.0.0.1:47801:47801"
+    volumes:
+      - data:/data
+    # 保存場所（/data）以外には書き込めないようにする
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isIPv4 } from "node:net";
 import { COLORS } from "../../src/core/colors";
 import { parseConfig } from "../../src/core/config";
 import type { Annotation, Config } from "../../src/core/types";
@@ -56,6 +57,8 @@ export interface RelayState {
   devices: Device[];
   invites: Invite[];
   annotations: Record<string, StoredAnnotation>;
+  /** ほかのPCからつなぐアドレス。コンテナの中からは分からないので、Dockerで動かすときだけ、人が入れる */
+  address?: string;
 }
 
 /** 保存したデータを読む。前の版で作ったものには、足りない項目を補う */
@@ -79,6 +82,14 @@ export function openState(stored: Partial<RelayState> = {}): RelayState {
 function freeColor(members: Member[]): number {
   const used = COLORS.map((_, color) => members.filter((member) => !member.removed && member.color === color).length);
   return used.indexOf(Math.min(...used));
+}
+
+export function setAddress(state: RelayState, text: string): void {
+  const address = text.trim();
+  if (!isIPv4(address) || address === "0.0.0.0") {
+    throw new Error("192.168.1.10 のような、数字4つのアドレスを入れてください。");
+  }
+  state.address = address;
 }
 
 export const toInfo = ({ id, name, admin }: Member): MemberInfo => ({ id, name, admin });
