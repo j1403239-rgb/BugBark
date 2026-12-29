@@ -233,12 +233,18 @@
     const others = board.hidden.filter((item) => item !== id);
     return { ...board, hidden: hidden ? [...others, id] : others };
   }
-  function shareDrafts(board) {
-    const { team, drafts } = board;
+  function shareDrafts(board, id) {
+    const { team } = board;
     if (!team) return fail("先に「設定とメンバー」で、チームに参加してください。");
-    const cleaned = drafts.map((draft) => ({ ...draft, page: cleanPage(draft.page, team.config.pageKeys) }));
+    const chosen = board.drafts.filter((draft) => id === void 0 || draft.id === id);
+    if (chosen.length === 0) return board;
+    const cleaned = chosen.map((draft) => ({ ...draft, page: cleanPage(draft.page, team.config.pageKeys) }));
     const added = Object.fromEntries(cleaned.map((draft) => [draft.id, draft]));
-    return { ...board, drafts: [], outbox: { ...board.outbox, ...added } };
+    return {
+      ...board,
+      drafts: board.drafts.filter((draft) => !chosen.includes(draft)),
+      outbox: { ...board.outbox, ...added }
+    };
   }
   function toPost(outbox) {
     const entries = Object.entries(outbox);
@@ -309,7 +315,8 @@
         annotation: moved ? { ...annotation, balloon: moved } : annotation,
         author: personOf(board, author),
         stage,
-        mine
+        mine,
+        canShare: stage === "draft" && board.team !== null
       };
     });
   }
@@ -828,6 +835,13 @@
     });
     return sending;
   }
+  async function share(id) {
+    if (problem === OUTDATED2) throw new Error(OUTDATED2);
+    problem = null;
+    await changeBoard((board) => shareDrafts(board, id));
+    await sendWaiting();
+    if (problem) throw new Error(problem);
+  }
   async function catchUp(opened) {
     if (problem === OUTDATED2) return;
     const { relayId, rev } = (await readBoard()).shared;
@@ -949,11 +963,7 @@
       await changeBoard((board) => setHidden(board, request.personId, request.hidden));
       return;
     }
-    if (request.type === "share") {
-      if (problem === OUTDATED2) throw new Error(OUTDATED2);
-      await changeBoard(shareDrafts);
-      return sendWaiting();
-    }
+    if (request.type === "share") return share();
     if (!connection) throw new Error("中継につながっていません。");
     await connection.request(request.request, request.args);
   }
@@ -1075,7 +1085,7 @@
     await storageLocked;
     switch (message.type) {
       case "getVersion":
-        return "0.3.2";
+        return "0.3.3";
       case "getSession": {
         const board = await readBoard();
         return { joined: board.team !== null, config: await configOf(board) };
@@ -1110,6 +1120,9 @@
       }
       case "deleteAnnotation":
         await changeBoard((board) => removeMine(board, message.id));
+        return null;
+      case "shareDraft":
+        await share(message.id);
         return null;
       case "exportBackup":
         if (!sender.url?.startsWith(chrome.runtime.getURL(""))) throw new Error("この画面からは書き出せません。");

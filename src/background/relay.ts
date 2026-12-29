@@ -70,6 +70,15 @@ function sendWaiting(): Promise<void> {
   return sending;
 }
 
+/** 下書きを共有する。id がなければ、まとめて全部。つながっていなければ、送信待ちにして終わる */
+export async function share(id?: string): Promise<void> {
+  if (problem === OUTDATED) throw new Error(OUTDATED);
+  problem = null;
+  await changeBoard((board) => shareDrafts(board, id));
+  await sendWaiting();
+  if (problem) throw new Error(problem);
+}
+
 /** つながったら、抜けていた分を受け取り、送れていなかった分を送る */
 async function catchUp(opened: Connection): Promise<void> {
   if (problem === OUTDATED) return;
@@ -201,11 +210,7 @@ async function handle(request: PortRequest): Promise<void> {
     await changeBoard((board) => setHidden(board, request.personId, request.hidden));
     return;
   }
-  if (request.type === "share") {
-    if (problem === OUTDATED) throw new Error(OUTDATED);
-    await changeBoard(shareDrafts);
-    return sendWaiting();
-  }
+  if (request.type === "share") return share();
   if (!connection) throw new Error("中継につながっていません。");
   await connection.request(request.request as RelayRequestType, request.args as never);
 }

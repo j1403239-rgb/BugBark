@@ -64,15 +64,24 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
 .lines line { stroke: var(--color); stroke-width: 2; }
 .lines .link { stroke-dasharray: 6 4; }
 .balloon {
-  display: grid; width: max-content; max-width: 230px; padding: 5px 10px;
+  display: grid; width: max-content; max-width: 230px;
   border: 1.5px solid var(--color); border-radius: ${CORNER}px;
-  background: color-mix(in srgb, var(--color) 7%, #fff); text-align: left;
-  box-shadow: 0 2px 8px rgb(0 0 0 / .18); cursor: grab; touch-action: none; user-select: none;
+  background: color-mix(in srgb, var(--color) 7%, #fff);
+  box-shadow: 0 2px 8px rgb(0 0 0 / .18);
 }
+.open {
+  display: grid; grid-template-columns: minmax(0, 1fr); padding: 5px 10px; border: 0; border-radius: inherit;
+  background: none; text-align: left; cursor: grab; touch-action: none; user-select: none;
+}
+/* 「共有する」のまわりも、つかんだり開いたりできるように、ボタンの上に重ねる */
+.balloon:has(.share) .open { min-width: 96px; padding-bottom: 36px; }
+.balloon .share { position: absolute; right: 8px; bottom: 7px; padding: 2px 12px; border-radius: 999px; font-size: 12px; }
+.share, .actions .share { border: 1px solid var(--color); background: var(--color); color: #fff; }
+.share:disabled { opacity: .5; cursor: default; }
 .balloon.draft { border-style: dashed; }
 .balloon.opened { visibility: hidden; }
 .detail { cursor: grab; }
-.balloon:active, .detail:active { cursor: grabbing; }
+.open:active, .detail:active { cursor: grabbing; }
 .handle { margin: -14px -14px 0; padding: 14px 14px 4px; touch-action: none; user-select: none; }
 .meta { font-size: 11px; color: var(--color); }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }

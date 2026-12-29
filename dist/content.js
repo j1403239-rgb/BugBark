@@ -8,10 +8,10 @@
     return checking;
   }
   async function findOutdated() {
-    if (chrome.runtime.getManifest().version !== "0.3.2") return true;
+    if (chrome.runtime.getManifest().version !== "0.3.3") return true;
     try {
       const reply = await chrome.runtime.sendMessage({ type: "getVersion" });
-      return !reply?.ok || reply.value !== "0.3.2";
+      return !reply?.ok || reply.value !== "0.3.3";
     } catch {
       return false;
     }
@@ -929,15 +929,24 @@ button:focus-visible, textarea:focus-visible, .kinds input:focus-visible + span 
 .lines line { stroke: var(--color); stroke-width: 2; }
 .lines .link { stroke-dasharray: 6 4; }
 .balloon {
-  display: grid; width: max-content; max-width: 230px; padding: 5px 10px;
+  display: grid; width: max-content; max-width: 230px;
   border: 1.5px solid var(--color); border-radius: ${CORNER}px;
-  background: color-mix(in srgb, var(--color) 7%, #fff); text-align: left;
-  box-shadow: 0 2px 8px rgb(0 0 0 / .18); cursor: grab; touch-action: none; user-select: none;
+  background: color-mix(in srgb, var(--color) 7%, #fff);
+  box-shadow: 0 2px 8px rgb(0 0 0 / .18);
 }
+.open {
+  display: grid; grid-template-columns: minmax(0, 1fr); padding: 5px 10px; border: 0; border-radius: inherit;
+  background: none; text-align: left; cursor: grab; touch-action: none; user-select: none;
+}
+/* 「共有する」のまわりも、つかんだり開いたりできるように、ボタンの上に重ねる */
+.balloon:has(.share) .open { min-width: 96px; padding-bottom: 36px; }
+.balloon .share { position: absolute; right: 8px; bottom: 7px; padding: 2px 12px; border-radius: 999px; font-size: 12px; }
+.share, .actions .share { border: 1px solid var(--color); background: var(--color); color: #fff; }
+.share:disabled { opacity: .5; cursor: default; }
 .balloon.draft { border-style: dashed; }
 .balloon.opened { visibility: hidden; }
 .detail { cursor: grab; }
-.balloon:active, .detail:active { cursor: grabbing; }
+.open:active, .detail:active { cursor: grabbing; }
 .handle { margin: -14px -14px 0; padding: 14px 14px 4px; touch-action: none; user-select: none; }
 .meta { font-size: 11px; color: var(--color); }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -1344,8 +1353,9 @@ textarea {
       const tags = h("span", { className: "tags" });
       const excerpt = h("span", { className: "excerpt" }, comment);
       const more = h("span", { className: "more", hidden: true }, "続きを読む");
+      const open = h("button", { type: "button", className: "open" }, meta, excerpt, more, tags);
       const className = stage === "draft" ? "balloon draft" : "balloon";
-      const balloon = h("button", { type: "button", className, hidden: true }, meta, excerpt, more, tags);
+      const balloon = h("div", { className, hidden: true }, open, source.canShare && this.shareButton(annotation));
       setColor(balloon, color);
       const state2 = { view: null, grabbed: false, saving: 0 };
       const bubble = { source, annotation, spots: [], balloon, meta, excerpt, more, tags, ...state2 };
@@ -1354,8 +1364,8 @@ textarea {
         this.closeDetail();
         if (!wasOpen) this.openDetail(bubble);
       };
-      balloon.addEventListener("click", toggle);
-      this.makeMovable(balloon, bubble);
+      open.addEventListener("click", toggle);
+      this.makeMovable(open, bubble);
       bubble.spots = targets.map((target, i) => {
         const dot = h("button", { type: "button", className: "dot" }, numbered && String(i + 1));
         dot.ariaLabel = `${numbered ? `${i + 1}番の対象: ` : ""}${comment}`;
@@ -1372,6 +1382,19 @@ textarea {
         return { target, element: null, ranges: [], status: "notFound", changes: [], missingSince: null, node, rest };
       });
       return bubble;
+    }
+    shareButton(annotation) {
+      const button = h("button", { type: "button", className: "share" }, "共有する");
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await this.handlers.onShare(annotation);
+        } catch (error) {
+          this.layer.notify(error instanceof Error ? error.message : "共有できませんでした。");
+          button.disabled = false;
+        }
+      });
+      return button;
     }
     /** 吹き出しだけを動かす。指している場所は変わらない */
     makeMovable(handle, bubble) {
@@ -1435,7 +1458,8 @@ textarea {
           this.handlers.onEdit(toLocated(bubble), at);
         });
         const remove = confirmButton("消す", () => this.handlers.onDelete(annotation), problem);
-        card.append(h("div", { className: "actions" }, remove, edit));
+        const share = source.canShare && this.shareButton(annotation);
+        card.append(h("div", { className: "actions" }, remove, edit, share));
       }
       this.detail = { bubble, card, moved: false };
       bubble.balloon.classList.add("opened");
@@ -1906,6 +1930,10 @@ textarea {
         await send("deleteAnnotation", { id: annotation.id });
         await load();
       },
+      onShare: async ({ id }) => {
+        await send("shareDraft", { id });
+        await load();
+      },
       onRepaste: (located) => {
         if (!isWriting()) repaste(located);
       },
@@ -1945,7 +1973,7 @@ textarea {
             selected: [selection],
             save: async (input, targets) => {
               await send("createDraft", { input, context: { ...context, targets } });
-              if (session.joined) layer.notify("下書きに保存しました。BugBarkのアイコンから、まとめて共有できます。");
+              if (session.joined) layer.notify("下書きに保存しました。吹き出しの「共有する」を押すと、チームに届きます。");
             }
           });
         }

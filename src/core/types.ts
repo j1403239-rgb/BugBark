@@ -130,6 +130,8 @@ export interface Posted {
   stage: Stage;
   /** 自分の指摘か。直す、消すのは本人だけ（F-06） */
   mine: boolean;
+  /** 吹き出しに「共有する」を出すか。参加するまでは、下書きでも出さない */
+  canShare: boolean;
 }
 
 /** 同じ製品を動かしている場所。例: 手元の開発環境、検証環境 */

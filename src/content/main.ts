@@ -88,6 +88,10 @@ async function setup(): Promise<App> {
       await send("deleteAnnotation", { id: annotation.id });
       await load();
     },
+    onShare: async ({ id }) => {
+      await send("shareDraft", { id });
+      await load();
+    },
     onRepaste: (located) => {
       if (!isWriting()) repaste(located);
     },
@@ -135,7 +139,7 @@ async function setup(): Promise<App> {
           selected: [selection],
           save: async (input, targets) => {
             await send("createDraft", { input, context: { ...context, targets } });
-            if (session.joined) layer.notify("下書きに保存しました。BugBarkのアイコンから、まとめて共有できます。");
+            if (session.joined) layer.notify("下書きに保存しました。吹き出しの「共有する」を押すと、チームに届きます。");
           },
         });
       },

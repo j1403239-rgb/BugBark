@@ -19,6 +19,8 @@ export function describeSource({ stage, author }: Posted): string {
 export interface Handlers {
   onEdit: (located: Located, at: Box) => void;
   onDelete: (annotation: Annotation) => Promise<void>;
+  /** 下書きを、この1件だけ共有する */
+  onShare: (annotation: Annotation) => Promise<void>;
   onRepaste: (located: Located) => void;
   onMoveBalloon: (annotation: Annotation, balloon: Point) => Promise<void>;
 }

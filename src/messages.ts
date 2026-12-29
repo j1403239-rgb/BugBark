@@ -32,6 +32,8 @@ export interface Requests {
   /** 自分の指摘なら指摘と一緒に、ほかの人の指摘ならこのPCだけに保存する */
   moveBalloon: { args: { id: string; balloon: Point }; result: null };
   deleteAnnotation: { args: { id: string }; result: null };
+  /** 下書きを1件だけ共有する */
+  shareDraft: { args: { id: string }; result: null };
   /** 拡張機能の画面からだけ使える */
   exportBackup: { args: object; result: { fileName: string; count: number; text: string } };
 }

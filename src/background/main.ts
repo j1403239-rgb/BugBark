@@ -5,7 +5,7 @@ import { parseConfig } from "../core/config";
 import type { Annotation, Config } from "../core/types";
 import type { Reply, RequestMessage } from "../messages";
 import { changeBoard, onBoardChange, readBoard } from "./board";
-import { startRelayLink } from "./relay";
+import { share, startRelayLink } from "./relay";
 import { notifyPages, restoreSites, startOnOpenTabs, syncSites } from "./sites";
 
 declare const __VERSION__: string;
@@ -93,6 +93,9 @@ async function handle(message: RequestMessage, sender: chrome.runtime.MessageSen
     }
     case "deleteAnnotation":
       await changeBoard((board) => removeMine(board, message.id));
+      return null;
+    case "shareDraft":
+      await share(message.id);
       return null;
     case "exportBackup":
       if (!sender.url?.startsWith(chrome.runtime.getURL(""))) throw new Error("この画面からは書き出せません。");

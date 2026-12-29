@@ -49,7 +49,7 @@ const withBoth = receiveChanges(joined, changes([["taro", a], ["hanako", b]]));
 describe("共有するまで", () => {
   it("参加していなくても下書きは書けるが、共有はできない", () => {
     const board = addDraft(EMPTY_BOARD, a);
-    expect(listFor(board, page, config)[0]).toMatchObject({ stage: "draft", mine: true });
+    expect(listFor(board, page, config)[0]).toMatchObject({ stage: "draft", mine: true, canShare: false });
     expect(() => shareDrafts(board)).toThrow("参加");
   });
 
@@ -59,6 +59,16 @@ describe("共有するまで", () => {
     expect(shown(waiting)).toEqual(["a:太郎:waiting", "c:太郎:waiting"]);
     const arrived = receiveChanges(waiting, changes([["taro", a], ["taro", c]]));
     expect(shown(settle(arrived, waiting.outbox, []))).toEqual(["a:太郎:shared", "c:太郎:shared"]);
+  });
+
+  it("1件だけ共有すると、ほかの下書きは残る", () => {
+    const board = addDraft(addDraft(joined, a), c);
+    expect(listFor(board, page, config).map(({ canShare }) => canShare)).toEqual([true, true]);
+    const waiting = shareDrafts(board, c.id);
+    expect(shown(waiting)).toEqual(["a:太郎:draft", "c:太郎:waiting"]);
+    expect(listFor(waiting, page, config).map(({ canShare }) => canShare)).toEqual([true, false]);
+    // 古い画面からもう一度押されても、送り直さない
+    expect(shareDrafts(waiting, c.id)).toBe(waiting);
   });
 
   it("共有するときに、チームの設定で残すと決めた部分だけにする", () => {

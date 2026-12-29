@@ -47,7 +47,7 @@ interface Bubble {
   annotation: Annotation;
   spots: Spot[];
   /** 文字の入った吹き出し。見えている最初の印から線を伸ばしてつなぐ */
-  balloon: HTMLButtonElement;
+  balloon: HTMLElement;
   meta: HTMLElement;
   excerpt: HTMLElement;
   /** 「続きを読む」。コメントが長いときだけ出す */
@@ -213,10 +213,11 @@ export class Bubbles {
     const meta = h("span", { className: "meta" });
     const tags = h("span", { className: "tags" });
     const excerpt = h("span", { className: "excerpt" }, comment);
-    // 吹き出し全体が1つのボタンなので、どこを押しても全文が開く
+    // 「共有する」のほかは全体が1つのボタンなので、どこを押しても全文が開く
     const more = h("span", { className: "more", hidden: true }, "続きを読む");
+    const open = h("button", { type: "button", className: "open" }, meta, excerpt, more, tags);
     const className = stage === "draft" ? "balloon draft" : "balloon";
-    const balloon = h("button", { type: "button", className, hidden: true }, meta, excerpt, more, tags);
+    const balloon = h("div", { className, hidden: true }, open, source.canShare && this.shareButton(annotation));
     setColor(balloon, color);
     const state = { view: null, grabbed: false, saving: 0 };
     const bubble: Bubble = { source, annotation, spots: [], balloon, meta, excerpt, more, tags, ...state };
@@ -225,8 +226,8 @@ export class Bubbles {
       this.closeDetail();
       if (!wasOpen) this.openDetail(bubble);
     };
-    balloon.addEventListener("click", toggle);
-    this.makeMovable(balloon, bubble);
+    open.addEventListener("click", toggle);
+    this.makeMovable(open, bubble);
     bubble.spots = targets.map((target, i) => {
       const dot = h("button", { type: "button", className: "dot" }, numbered && String(i + 1));
       dot.ariaLabel = `${numbered ? `${i + 1}番の対象: ` : ""}${comment}`;
@@ -243,6 +244,20 @@ export class Bubbles {
       return { target, element: null, ranges: [], status: "notFound", changes: [], missingSince: null, node, rest };
     });
     return bubble;
+  }
+
+  private shareButton(annotation: Annotation): HTMLButtonElement {
+    const button = h("button", { type: "button", className: "share" }, "共有する");
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await this.handlers.onShare(annotation);
+      } catch (error) {
+        this.layer.notify(error instanceof Error ? error.message : "共有できませんでした。");
+        button.disabled = false;
+      }
+    });
+    return button;
   }
 
   /** 吹き出しだけを動かす。指している場所は変わらない */
@@ -313,7 +328,8 @@ export class Bubbles {
         this.handlers.onEdit(toLocated(bubble), at);
       });
       const remove = confirmButton("消す", () => this.handlers.onDelete(annotation), problem);
-      card.append(h("div", { className: "actions" }, remove, edit));
+      const share = source.canShare && this.shareButton(annotation);
+      card.append(h("div", { className: "actions" }, remove, edit, share));
     }
 
     this.detail = { bubble, card, moved: false };

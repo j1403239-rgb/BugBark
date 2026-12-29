@@ -90,13 +90,19 @@ export function setHidden(board: Board, id: string, hidden: boolean): Board {
   return { ...board, hidden: hidden ? [...others, id] : others };
 }
 
-/** 下書きをまとめて送信待ちに移す（F-10） */
-export function shareDrafts(board: Board): Board {
-  const { team, drafts } = board;
+/** 下書きを送信待ちに移す（F-10）。id がなければ、まとめて全部 */
+export function shareDrafts(board: Board, id?: string): Board {
+  const { team } = board;
   if (!team) return fail("先に「設定とメンバー」で、チームに参加してください。");
-  const cleaned = drafts.map((draft) => ({ ...draft, page: cleanPage(draft.page, team.config.pageKeys) }));
+  const chosen = board.drafts.filter((draft) => id === undefined || draft.id === id);
+  if (chosen.length === 0) return board;
+  const cleaned = chosen.map((draft) => ({ ...draft, page: cleanPage(draft.page, team.config.pageKeys) }));
   const added = Object.fromEntries(cleaned.map((draft) => [draft.id, draft]));
-  return { ...board, drafts: [], outbox: { ...board.outbox, ...added } };
+  return {
+    ...board,
+    drafts: board.drafts.filter((draft) => !chosen.includes(draft)),
+    outbox: { ...board.outbox, ...added },
+  };
 }
 
 export function toPost(outbox: Outbox): Post {
@@ -191,6 +197,7 @@ export function listFor(board: Board, page: PageRef, config: Config): Posted[] {
         author: personOf(board, author),
         stage,
         mine,
+        canShare: stage === "draft" && board.team !== null,
       };
     });
 }
