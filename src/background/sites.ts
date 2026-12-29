@@ -1,4 +1,5 @@
 import { BOARD_CHANGED } from "../messages";
+import { syncMenu } from "./menu";
 
 const SCRIPT_ID = "bugbark";
 const FILES = ["content.js"];
@@ -9,10 +10,11 @@ async function allowedSites(): Promise<string[]> {
 
 let queue: Promise<unknown> = Promise.resolve();
 
-/** 使う人が許可したサイトだけで吹き出しが動くように、登録を合わせる */
+/** 使う人が許可したサイトだけで吹き出しとメニューが出るように、登録を合わせる */
 export function syncSites(): Promise<void> {
   const run = queue.then(async () => {
     const matches = await allowedSites();
+    await syncMenu(matches);
     const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [SCRIPT_ID] });
     if (matches.length === 0) {
       if (registered.length > 0) await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });

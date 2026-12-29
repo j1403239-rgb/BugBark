@@ -48,5 +48,7 @@ export type Reply = { ok: true; value: unknown } | { ok: false; error: string };
 
 /** アイコンの画面からページ側への合図 */
 export const START_PICKING = "startPicking";
+/** 右クリックのメニューからページ側への合図。BugBarkの表示をまとめて消す、または戻す */
+export const TOGGLE_DISPLAY = "toggleDisplay";
 /** 指摘、メンバー、設定のどれかが変わったという、background からページ側への合図 */
 export const BOARD_CHANGED = "boardChanged";

@@ -17,6 +17,7 @@ import { parseConfig } from "../core/config";
 import type { Annotation, Config } from "../core/types";
 import type { Reply, RequestMessage } from "../messages";
 import { changeBoard, onBoardChange, readBoard } from "./board";
+import { listenMenu } from "./menu";
 import { share, startRelayLink } from "./relay";
 import { notifyPages, restoreSites, startOnOpenTabs, syncSites } from "./sites";
 
@@ -26,6 +27,7 @@ declare const __VERSION__: string;
 const storageLocked = chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
 startRelayLink(storageLocked);
+listenMenu();
 onBoardChange(() => notifyPages().catch(console.error));
 restoreSites().catch(console.error);
 

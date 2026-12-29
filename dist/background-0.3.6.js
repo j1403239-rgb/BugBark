@@ -562,6 +562,28 @@
     listeners.push(listener);
   }
 
+  // src/messages.ts
+  var TOGGLE_DISPLAY = "toggleDisplay";
+  var BOARD_CHANGED = "boardChanged";
+
+  // src/background/menu.ts
+  async function syncMenu(sites) {
+    await chrome.contextMenus.removeAll();
+    if (sites.length === 0) return;
+    chrome.contextMenus.create({
+      id: "toggle-display",
+      title: "BugBarkの表示をON/OFF",
+      contexts: ["all"],
+      documentUrlPatterns: sites
+    });
+  }
+  function listenMenu() {
+    chrome.contextMenus.onClicked.addListener((_info, tab) => {
+      if (tab?.id === void 0) return;
+      chrome.tabs.sendMessage(tab.id, { type: TOGGLE_DISPLAY }).catch(() => void 0);
+    });
+  }
+
   // src/core/browser.ts
   function browserName(userAgent) {
     const edge = /Edg\/(\d+)/.exec(userAgent);
@@ -1032,9 +1054,6 @@
     });
   }
 
-  // src/messages.ts
-  var BOARD_CHANGED = "boardChanged";
-
   // src/background/sites.ts
   var SCRIPT_ID = "bugbark";
   var FILES = ["content.js"];
@@ -1045,6 +1064,7 @@
   function syncSites() {
     const run = queue2.then(async () => {
       const matches = await allowedSites();
+      await syncMenu(matches);
       const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [SCRIPT_ID] });
       if (matches.length === 0) {
         if (registered.length > 0) await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });
@@ -1081,6 +1101,7 @@
   // src/background/main.ts
   var storageLocked = chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
   startRelayLink(storageLocked);
+  listenMenu();
   onBoardChange(() => notifyPages().catch(console.error));
   restoreSites().catch(console.error);
   var packaged;
@@ -1114,7 +1135,7 @@
     await storageLocked;
     switch (message.type) {
       case "getVersion":
-        return "0.3.5";
+        return "0.3.6";
       case "getSession": {
         const board = await readBoard();
         return { joined: board.team !== null, config: await configOf(board) };

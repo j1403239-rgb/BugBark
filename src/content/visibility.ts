@@ -43,6 +43,7 @@ export class VisibilityList {
       h("strong", {}, "表示する指摘"),
       this.content,
     );
+    this.toggle.title = "ページを右クリックして「BugBarkの表示をON/OFF」を選ぶと、このボタンも含めてすべて消せます";
     this.toggle.addEventListener("click", () => this.open(this.panel.hidden === true));
     layer.root.append(this.panel, this.toggle);
   }

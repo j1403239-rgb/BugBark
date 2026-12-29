@@ -10,22 +10,23 @@ declare const __SHADOW_MODE__: ShadowRootMode;
 /** ページ側の「外側を押したら閉じる」処理などに、吹き出しの操作を伝えない */
 const PRIVATE_EVENTS = [
   ...["keydown", "keyup", "keypress", "input", "paste", "copy", "cut"],
-  ...["pointerdown", "pointerup", "mousedown", "mouseup", "click", "touchstart", "focusin"],
+  ...["pointerdown", "pointerup", "mousedown", "mouseup", "click", "contextmenu", "touchstart", "focusin"],
 ];
 
 /** 吹き出しを描く層。ページの見た目と干渉しないよう Shadow DOM に入れる */
 export class Layer {
   readonly host = document.createElement(HOST_TAG);
   readonly root = this.host.attachShadow({ mode: __SHADOW_MODE__ });
+  private readonly styles = createSheet(STYLES);
+  /** 表示をまとめて消している間だけ重ねる */
+  private readonly hiding = createSheet(":host { display: none !important; }");
   private selected: Frame[] = [];
   private notice: HTMLElement | null = null;
   /** 開いている順に並べた、ページを覆うポップアップ */
   private dialogs: Element[] = [];
 
   constructor() {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(STYLES);
-    this.root.adoptedStyleSheets = [sheet];
+    this.root.adoptedStyleSheets = [this.styles];
     for (const type of PRIVATE_EVENTS) {
       this.root.addEventListener(type, (event) => event.stopPropagation());
     }
@@ -63,6 +64,15 @@ export class Layer {
     });
   }
 
+  get isHidden(): boolean {
+    return this.root.adoptedStyleSheets.includes(this.hiding);
+  }
+
+  /** 書きかけや開いている一覧はそのままにして、見た目だけをまとめて消す */
+  setHidden(hidden: boolean): void {
+    this.root.adoptedStyleSheets = hidden ? [this.styles, this.hiding] : [this.styles];
+  }
+
   /** 画面の上に、短い知らせを出す */
   notify(text: string): void {
     this.clearNotice();
@@ -97,6 +107,12 @@ export class Layer {
   updateOutline(): void {
     for (const frame of this.selected) updateFrame(frame);
   }
+}
+
+function createSheet(css: string): CSSStyleSheet {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  return sheet;
 }
 
 interface Frame {

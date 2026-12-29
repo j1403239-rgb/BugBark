@@ -8,10 +8,10 @@
     return checking;
   }
   async function findOutdated() {
-    if (chrome.runtime.getManifest().version !== "0.3.5") return true;
+    if (chrome.runtime.getManifest().version !== "0.3.6") return true;
     try {
       const reply = await chrome.runtime.sendMessage({ type: "getVersion" });
-      return !reply?.ok || reply.value !== "0.3.5";
+      return !reply?.ok || reply.value !== "0.3.6";
     } catch {
       return false;
     }

@@ -8,10 +8,10 @@
     return checking;
   }
   async function findOutdated() {
-    if (chrome.runtime.getManifest().version !== "0.3.5") return true;
+    if (chrome.runtime.getManifest().version !== "0.3.6") return true;
     try {
       const reply = await chrome.runtime.sendMessage({ type: "getVersion" });
-      return !reply?.ok || reply.value !== "0.3.5";
+      return !reply?.ok || reply.value !== "0.3.6";
     } catch {
       return false;
     }
@@ -93,6 +93,7 @@
 
   // src/messages.ts
   var START_PICKING = "startPicking";
+  var TOGGLE_DISPLAY = "toggleDisplay";
   var BOARD_CHANGED = "boardChanged";
 
   // src/core/annotation.ts
@@ -1084,19 +1085,20 @@ textarea {
   // src/content/layer.ts
   var PRIVATE_EVENTS = [
     ...["keydown", "keyup", "keypress", "input", "paste", "copy", "cut"],
-    ...["pointerdown", "pointerup", "mousedown", "mouseup", "click", "touchstart", "focusin"]
+    ...["pointerdown", "pointerup", "mousedown", "mouseup", "click", "contextmenu", "touchstart", "focusin"]
   ];
   var Layer = class {
     host = document.createElement(HOST_TAG);
     root = this.host.attachShadow({ mode: "closed" });
+    styles = createSheet(STYLES);
+    /** 表示をまとめて消している間だけ重ねる */
+    hiding = createSheet(":host { display: none !important; }");
     selected = [];
     notice = null;
     /** 開いている順に並べた、ページを覆うポップアップ */
     dialogs = [];
     constructor() {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(STYLES);
-      this.root.adoptedStyleSheets = [sheet];
+      this.root.adoptedStyleSheets = [this.styles];
       for (const type of PRIVATE_EVENTS) {
         this.root.addEventListener(type, (event) => event.stopPropagation());
       }
@@ -1130,6 +1132,13 @@ textarea {
         this.host.showPopover();
       });
     }
+    get isHidden() {
+      return this.root.adoptedStyleSheets.includes(this.hiding);
+    }
+    /** 書きかけや開いている一覧はそのままにして、見た目だけをまとめて消す */
+    setHidden(hidden) {
+      this.root.adoptedStyleSheets = hidden ? [this.styles, this.hiding] : [this.styles];
+    }
     /** 画面の上に、短い知らせを出す */
     notify(text) {
       this.clearNotice();
@@ -1161,6 +1170,11 @@ textarea {
       for (const frame of this.selected) updateFrame(frame);
     }
   };
+  function createSheet(css) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    return sheet;
+  }
   function createFrame(mark) {
     return { node: h("div", { className: mark?.place.area ? "selected area" : "selected point", hidden: true }), mark };
   }
@@ -1283,6 +1297,7 @@ textarea {
         h("strong", {}, "表示する指摘"),
         this.content
       );
+      this.toggle.title = "ページを右クリックして「BugBarkの表示をON/OFF」を選ぶと、このボタンも含めてすべて消せます";
       this.toggle.addEventListener("click", () => this.open(this.panel.hidden === true));
       layer.root.append(this.panel, this.toggle);
     }
@@ -2102,6 +2117,7 @@ textarea {
       };
       if (message.type === START_PICKING) respond((app) => app.pick());
       if (message.type === BOARD_CHANGED) respond((app) => app.refresh());
+      if (message.type === TOGGLE_DISPLAY) respond((app) => app.toggleDisplay());
       return false;
     });
     await ready;
@@ -2179,7 +2195,13 @@ textarea {
       page = currentPage();
       await load(canRefresh);
     }
+    function setHidden(hidden) {
+      if (hidden) picker.stop();
+      layer.setHidden(hidden);
+      bubbles.reposition();
+    }
     function pick() {
+      if (layer.isHidden) setHidden(false);
       if (form.isOpen) {
         if (!picker.isActive) addTarget?.();
         return;
@@ -2316,7 +2338,7 @@ textarea {
       }
     });
     await load();
-    return { pick, refresh: () => refresh().catch(report) };
+    return { pick, refresh: () => refresh().catch(report), toggleDisplay: () => setHidden(!layer.isHidden) };
   }
   function report(error) {
     if (isConnected()) console.warn("BugBark:", error);

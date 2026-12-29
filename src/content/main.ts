@@ -4,7 +4,7 @@ import { HOST_TAG } from "../core/host";
 import { isSamePage, toPageRef } from "../core/page";
 import type { Box } from "../core/position";
 import type { AnnotationInput, PageRef, Target } from "../core/types";
-import { BOARD_CHANGED, START_PICKING } from "../messages";
+import { BOARD_CHANGED, START_PICKING, TOGGLE_DISPLAY } from "../messages";
 import type { Located } from "./actions";
 import { Bubbles } from "./bubbles";
 import { Form } from "./form";
@@ -35,6 +35,7 @@ async function start(): Promise<void> {
     };
     if (message.type === START_PICKING) respond((app) => app.pick());
     if (message.type === BOARD_CHANGED) respond((app) => app.refresh());
+    if (message.type === TOGGLE_DISPLAY) respond((app) => app.toggleDisplay());
     return false;
   });
   await ready;
@@ -43,6 +44,7 @@ async function start(): Promise<void> {
 interface App {
   pick: () => void;
   refresh: () => void;
+  toggleDisplay: () => void;
 }
 
 async function setup(): Promise<App> {
@@ -128,7 +130,15 @@ async function setup(): Promise<App> {
     await load(canRefresh);
   }
 
+  /** 何もないページに見えるように、このタブの表示をまとめて消す。読み込み直すと戻る（F-45） */
+  function setHidden(hidden: boolean): void {
+    if (hidden) picker.stop();
+    layer.setHidden(hidden);
+    bubbles.reposition();
+  }
+
   function pick(): void {
+    if (layer.isHidden) setHidden(false);
     // 入力中にもう一度「指摘を貼る」を押したら、書きかけを捨てずに要素を足す
     if (form.isOpen) {
       if (!picker.isActive) addTarget?.();
@@ -274,7 +284,7 @@ async function setup(): Promise<App> {
   });
 
   await load();
-  return { pick, refresh: () => refresh().catch(report) };
+  return { pick, refresh: () => refresh().catch(report), toggleDisplay: () => setHidden(!layer.isHidden) };
 }
 
 interface FormSession {
